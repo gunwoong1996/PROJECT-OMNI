@@ -35,7 +35,7 @@ class Omni(tk.Tk):
         self.host_id=self.store.get("chatgpt_host_id") or chatgpt.new_host()
         self.store.set("chatgpt_host_id",self.host_id)
         self.busy=False; self.results=queue.Queue(); self.attempted=set(); self.login_busy=False; self.update_busy=False; self.available_update=None
-        self.day=""; self.phase=core.phase(core.now().hour); self.page="home"; self.clock=tk.StringVar(); self.date_label=tk.StringVar(); self.time_label=tk.StringVar(); self.login_diagnostic=""; self.generation_diagnostic=""; self.apply_palette()
+        self.day=""; self.phase=core.phase(core.now().hour); self.page="home"; self.clock=tk.StringVar(); self.date_label=tk.StringVar(); self.time_label=tk.StringVar(); self.login_diagnostic=chatgpt.storage_error(); self.generation_diagnostic=""; self.apply_palette()
         self.status=tk.StringVar(value="작은 방에서 시작하는 무한한 세계")
         self.styles(); self.build(); self.tick()
         self.after(150,self.poll)
@@ -450,7 +450,10 @@ class Omni(tk.Tk):
                         self.plan_paused=False;self.store.set("plan_paused","0")
                     if not self.plan_enabled and chatgpt.DIRECT in profile.get("scopes",[]):
                         self.confirm_plan_usage()
-                    self.status.set("ChatGPT 연결 완료 · 자동 생성 "+("활성화" if self.plan_enabled else "대기") if saved else "연결 완료 · 자격 증명 저장 실패, 현재 실행 중에만 사용")
+                    self.status.set("ChatGPT 연결 완료 · 자동 생성 "+("활성화" if self.plan_enabled else "대기") if saved else "연결 완료 · "+chatgpt.storage_error()+" · 현재 실행 중에만 사용")
+                    if not saved:
+                        self.login_diagnostic=chatgpt.storage_error()
+                        messagebox.showwarning("계정 저장 실패",self.login_diagnostic+"\n이번 실행에서는 사용할 수 있으나 재시작 후에는 다시 로그인해야 할 수도 있습니다.")
                     self.login_busy=False;self.attempted.discard(self.day)
                     self.show("learn" if self.plan_enabled else "settings");self.auto()
                 else:
@@ -482,7 +485,7 @@ class Omni(tk.Tk):
                 if result.content:
                     try:
                         items,gift=result.content;self.store.save(day,items,gift,daily=kind!="extra")
-                        self.status.set(f"{result.backend} · 새로운 콘텐츠가 도착했습니다. "+result.warning)
+                        self.status.set(f"{result.backend} · 새로운 콘텐츠가 도착했습니다. "+result.warning+(" · "+chatgpt.storage_error() if chatgpt.storage_error() else ""))
                         if self.page in ("home","learn","gift"):self.show(self.page)
                     except (sqlite3.IntegrityError,ValueError):result.error="중복 또는 잘못된 콘텐츠입니다. 다시 생성해 주세요."
                 if result.error:

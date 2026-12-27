@@ -10,6 +10,8 @@ import re
 import ssl
 import socket
 import webbrowser
+import os
+from . import vault
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlencode, urlsplit, parse_qs
 from urllib.request import Request, urlopen
@@ -68,7 +70,20 @@ def callback_fields(path, state):
 
 INDEX_ACCOUNT = "chatgpt-account-index-v4"
 
+_storage_diagnostic=""
+
+def storage_error():return _storage_diagnostic
+
+def _remember_storage_error(exc):
+    global _storage_diagnostic
+    code=getattr(exc,"winerror",None)
+    _storage_diagnostic="자격 증명 보호 저장 오류 ("+type(exc).__name__+(f", Windows 코드 {code}" if isinstance(code,int) else "")+")"
+
 def _read(account):
+    if os.name=="nt":
+        # Never fall back to stale legacy data if an encrypted file exists but cannot decrypt.
+        value=vault.read(account)
+        if value is not None:return value
     try:
         import keyring
         value=keyring.get_password(SERVICE,account)
@@ -77,15 +92,21 @@ def _read(account):
 
 def _write(account,value):
     try:
-        import keyring
-        keyring.set_password(SERVICE,account,json.dumps(value))
+        if os.name=="nt":
+            vault.write(account,value)
+            if vault.read(account)!=value:raise ValueError("Protected storage verification failed")
+        else:
+            import keyring
+            keyring.set_password(SERVICE,account,json.dumps(value))
         return True
-    except Exception:return False
+    except Exception as exc:
+        _remember_storage_error(exc)
+        return False
 
 def _key(client):
     return "chatgpt-registration-"+hashlib.sha256(client.encode()).hexdigest()
 
-def saved_accounts():
+def _saved_accounts():
     index=_read(INDEX_ACCOUNT)
     records=[]
     for client in index.get("clients",[]):
@@ -96,14 +117,14 @@ def saved_accounts():
         records.append(legacy)
     return records
 
-def load():
+def _load():
     index=_read(INDEX_ACCOUNT)
     if index.get("active"):
         record=_read(_key(index["active"]))
         if record.get("subject"):return record
     return _read(LOGIN_ACCOUNT)
 
-def save(profile, activate=True):
+def _save(profile, activate=True):
     # Store only verified account registrations, never a pending OAuth attempt.
     client=profile.get("client_id")
     if not client or not profile.get("subject"):return False
@@ -125,6 +146,24 @@ def save(profile, activate=True):
             keyring.delete_password(SERVICE,LOGIN_ACCOUNT)
         except Exception:pass
     return True
+
+def saved_accounts():
+    try:return _saved_accounts()
+    except Exception as exc:_remember_storage_error(exc);return []
+
+def load():
+    try:return _load()
+    except Exception as exc:_remember_storage_error(exc);return {}
+
+def save(profile,activate=True):
+    global _storage_diagnostic
+    _storage_diagnostic=""
+    try:
+        result=_save(profile,activate)
+        if not result and not _storage_diagnostic:_storage_diagnostic="계정 자격 증명 저장 또는 검증 실패"
+        return result
+    except Exception as exc:
+        _remember_storage_error(exc);return False
 
 def new_host():return "urn:uuid:"+str(uuid.uuid4())
 

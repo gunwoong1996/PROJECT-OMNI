@@ -36,6 +36,19 @@ v.4는 일반 유료 API 키를 사용하지 않습니다. ChatGPT 계정 및 �
 ## 🧭 현재 구현 기능
 
 <details open>
+<summary><b>📅 2026.12.27</b> — v.1 ~ v.4.0.3 (7개 버전)</summary>
+
+<details open>
+<summary><b>🔐 v.4.0.3 — 자격 증명 저장 개선</b></summary>
+
+- Windows DPAPI로 계정별 OAuth 정보를 암호화하여 보호 저장. 긴 인증 토큰의 자격 증명 관리자 저장 한계 대응.
+- 암호화 저장 직후 다시 읽어 검증하고, 실패 시 오류 종류 표시.
+- 기존 로그인 정보는 읽을 수 있는 경우 마이그레이션; 게임 데이터와 분리 보존.
+- 현재 구현 기능을 날짜별로 묶고, 최신 버전만 기본 펼침 상태로 표시.
+
+</details>
+
+<details>
 <summary><b>✨ v.4.0.2 — 자동 지식·소장품 생성</b></summary>
 
 - 연결 계정의 구독 사용 권한과 추가 크레딧 비활성화 확인 후 자동 생성 시작.
@@ -46,7 +59,7 @@ v.4는 일반 유료 API 키를 사용하지 않습니다. ChatGPT 계정 및 �
 
 </details>
 
-<details open>
+<details>
 <summary><b>🕰️ v.4.0.1 — 로그인 시간 검증 수정</b></summary>
 
 - 인증 토큰 발급·사용 가능 시각의 최대 60초 오차 허용.
@@ -55,7 +68,7 @@ v.4는 일반 유료 API 키를 사용하지 않습니다. ChatGPT 계정 및 �
 
 </details>
 
-<details open>
+<details>
 <summary><b>🔄 v.4 — 계정 전환 및 EXE 업데이트</b></summary>
 
 - 계정별 별도 OAuth 등록과 저장, 기존 계정 선택 및 새 계정 등록.
@@ -65,7 +78,7 @@ v.4는 일반 유료 API 키를 사용하지 않습니다. ChatGPT 계정 및 �
 
 </details>
 
-<details open>
+<details>
 <summary><b>🌙 v.3 — 나의 서재와 지식 우주</b></summary>
 
 - 아침·낮·저녁·밤으로 바뀌는 오리지널 픽셀 서재와 전체 UI 팔레트
@@ -75,7 +88,7 @@ v.4는 일반 유료 API 키를 사용하지 않습니다. ChatGPT 계정 및 �
 
 </details>
 
-<details open>
+<details>
 <summary><b>🪴 v.2 — 구독 연동 및 무료 모드</b></summary>
 
 - 공식 Sign in with ChatGPT 인증, 구독 사용 권한 승인 및 계정 상태 표시
@@ -86,7 +99,7 @@ v.4는 일반 유료 API 키를 사용하지 않습니다. ChatGPT 계정 및 �
 
 </details>
 
-<details open>
+<details>
 <summary><b>🌱 v.1 — 작은 방에서 시작</b></summary>
 
 - 실시간 한국 표준시(KST): 연월일·요일·시분초, 아침/낮/저녁/밤
@@ -98,6 +111,8 @@ v.4는 일반 유료 API 키를 사용하지 않습니다. ChatGPT 계정 및 �
 - Lv.1 시작, 지식/선물 10 EXP, 메모 5 EXP, 100 EXP마다 레벨업
 - SQLite 로컬 저장, 중복 제목 및 날짜당 중복 지급 방지
 - API 요청 백그라운드 처리, 오류 안내 및 재시도
+
+</details>
 
 </details>
 
@@ -116,14 +131,14 @@ v.4는 일반 유료 API 키를 사용하지 않습니다. ChatGPT 계정 및 �
 ## 🧩 사용 기술
 - Python 3.12 / Tkinter / Pillow (픽셀 아트)
 - SQLite / Sign in with ChatGPT OAuth (PKCE, OIDC) / Ollama 로컬 API
-- Windows Credential Manager (keyring)
+- Windows DPAPI (사용자별 보호 저장) / keyring (이전 자격 증명 호환)
 - PyInstaller / GitHub Actions
 
 ## 🔐 로그인 및 보안
 - 구독 기반 요청에는 OAuth 토큰을 사용하며, 일반 유료 API 키를 읽거나 호출하지 않습니다.
 - 추가 크레딧을 사용하지 않으려면 ChatGPT에서 앱 크레딧 사용을 꺼야 합니다. OMNI는 그 설정을 읽거나 변경할 수 없습니다. 설정의 확인란이 꺼져 있으면 구독 호출을 하지 않습니다.
 - 구독 한도 도달 시 구독 요청을 중단합니다. 사용량 설정에서 직접 확인 후 재개할 수 있습니다.
-- Windows 자격 증명 관리자에 OAuth 토큰을 보관합니다. 계정별 등록을 별도로 보호 저장하고, 활성 계정이 명확히 확인된 뒤에만 변경합니다.
+- Windows DPAPI로 OAuth 토큰을 암호화하여 Windows 사용자별로 보호 저장합니다. 기존 keyring 자격 증명은 읽을 수 있을 경우 호환됩니다. 활성 계정은 확인 후 변경되며, 보호 저장 파일은 다른 PC에서 복구 가능하다고 보장하지 않습니다. 토큰을 평문 파일로 저장하지 않습니다.
 - AI 요청에는 최근 지식/소장품 제목과 분야만 포함되고, 개인 메모는 전송되지 않습니다.
 - 로컬 모델 요청은 127.0.0.1만 사용하며 클라우드 모델은 지원하지 않습니다.
 
@@ -147,9 +162,23 @@ python -m unittest discover -s tests -v
 ## 📅 날짜별 업데이트 기록
 
 <details open>
-<summary><b>📅 2026.12.27</b> — v.1 → v.4.0.2</summary>
+<summary><b>📅 2026.12.27</b> — v.1 → v.4.0.3</summary>
 
 <details open>
+<summary><b>🔐 v.4.0.3 — 자격 증명 보호 저장 · README 정리</b></summary>
+
+#### 🔧 개선
+- **로그인 저장**: 긴 토큰을 Windows DPAPI로 암호화 저장하고 저장 검증 및 오류 진단 추가.
+- **기록 유지**: 기존 SQLite 게임 데이터는 그대로 유지.
+- **README**: 현재 구현 기능과 업데이트 이력을 날짜별 접이식 항목으로 묶고 최신 버전만 펼침.
+
+#### 🧪 검증
+- Linux 자동 테스트 35개 통과, Windows 전용 DPAPI 테스트 1개는 Windows CI에서 실행하도록 구성.
+- 사용자 PC에서 실제 계정 저장·자동 생성은 재확인 필요.
+
+</details>
+
+<details>
 <summary><b>✨ v.4.0.2 — 자동 지식·소장품 생성 수정</b></summary>
 
 #### 🔧 개선
@@ -163,7 +192,7 @@ python -m unittest discover -s tests -v
 
 </details>
 
-<details open>
+<details>
 <summary><b>🕰️ v.4.0.1 — 인증 토큰 시간 오차 수정</b></summary>
 
 #### 🔧 개선
@@ -177,7 +206,7 @@ python -m unittest discover -s tests -v
 
 </details>
 
-<details open>
+<details>
 <summary><b>🔄 v.4 — 계정 선택 및 EXE 자동 업데이트</b></summary>
 
 #### ✨ 신규
@@ -195,7 +224,7 @@ python -m unittest discover -s tests -v
 
 </details>
 
-<details open>
+<details>
 <summary><b>🌙 v.3 — 포근한 서재 · 지식 우주 · 로그인 진단</b></summary>
 
 #### ✨ 신규
@@ -213,7 +242,7 @@ python -m unittest discover -s tests -v
 
 </details>
 
-<details open>
+<details>
 <summary><b>✨ v.2 — ChatGPT 구독 연동 · 무료 AI 전환</b></summary>
 
 #### ✨ 신규
