@@ -7,20 +7,24 @@ import tkinter as tk
 from PIL import Image, ImageTk
 from .core import CATEGORIES
 from .room import draw_room
+from .season_art import layer
 
 BASE = Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent.parent)) / "assets"
 PHASES={"아침":(0,0),"낮":(1,0),"저녁":(0,1),"밤":(1,1)}
-def room_image(canvas,phase,has_gift,callback):
+def room_image(canvas,phase,has_gift,callback,season="여름"):
     """Crop original authored atlas into a panel for display, never distort it."""
     source=BASE/"room_atlas.webp"
     if not source.is_file():
-        return draw_room(canvas,phase,has_gift,callback)
+        return draw_room(canvas,phase,has_gift,callback,season)
     try:
         if not hasattr(canvas,"_omni_atlas"):
             with Image.open(source) as im:canvas._omni_atlas=im.convert("RGB")
         atlas=canvas._omni_atlas
         ix,iy=PHASES.get(phase,(1,1));aw,ah=atlas.size
         panel=atlas.crop((ix*aw//2,iy*ah//2,(ix+1)*aw//2,(iy+1)*ah//2))
+        if season != "여름":
+            panel=panel.convert("RGBA")
+            panel.alpha_composite(layer(season,phase),(250,0))
         w,h=max(1,canvas.winfo_width()),max(1,canvas.winfo_height())
         scale=min(w/panel.width,h/panel.height)
         size=(max(1,int(panel.width*scale)),max(1,int(panel.height*scale)))
@@ -37,7 +41,7 @@ def room_image(canvas,phase,has_gift,callback):
             canvas.tag_bind(tag,"<Button-1>",lambda e,t=target:callback(t))
             canvas.tag_bind(tag,"<Enter>",lambda e:canvas.configure(cursor="hand2"))
             canvas.tag_bind(tag,"<Leave>",lambda e:canvas.configure(cursor=""))
-    except (OSError,ValueError):draw_room(canvas,phase,has_gift,callback)
+    except (OSError,ValueError):draw_room(canvas,phase,has_gift,callback,season)
 
 PLANETS=[("#81a89d","#bcddc5"),("#bc9269","#e9bc8e"),("#6689b5","#a5c9e5"),("#a190c2","#d3bce9"),
          ("#cfaf75","#f4d89c"),("#bd8196","#f0b8c4"),("#8ca775","#cbe1ac"),("#93a5c2","#c7d6ed")]

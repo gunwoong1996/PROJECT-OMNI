@@ -7,9 +7,10 @@ import sqlite3
 import json
 import webbrowser
 import os
+import time
 from omni import core, ai, chatgpt, local_ai, provider, updater, __version__
 from omni.art import room_image, galaxy
-from omni import knowledge_art, collectible_art
+from omni import knowledge_art, collectible_art, weather
 from PIL import ImageTk
 
 FONT="Malgun Gothic"
@@ -38,6 +39,9 @@ class Omni(tk.Tk):
         self.store.set("chatgpt_host_id",self.host_id)
         self.busy=False; self.results=queue.Queue(); self.attempted=set(); self.login_busy=False; self.update_busy=False; self.available_update=None
         self.day=""; self.phase=core.phase(core.now().hour); self.page="home"; self.clock=tk.StringVar(); self.date_label=tk.StringVar(); self.time_label=tk.StringVar(); self.login_diagnostic=chatgpt.storage_error(); self.generation_diagnostic=""; self.apply_palette()
+        self.season=weather.season(core.now().month)
+        self.weather_label=tk.StringVar(value=f"{self.season} · 서울 기온 확인 중 · Open-Meteo")
+        self.weather_current=None;self.weather_busy=False;self.weather_failed=False;self.weather_next=0
         self.status=tk.StringVar(value="작은 방에서 시작하는 무한한 세계")
         self.styles(); self.build(); self.tick()
         self.after(150,self.poll)
@@ -46,6 +50,8 @@ class Omni(tk.Tk):
     def apply_palette(self):
         global BG,PAPER,INK,ACC,MUTED,SOFT,LINE,NAV
         BG,PAPER,INK,ACC,MUTED,SOFT,LINE,NAV=THEMES.get(self.phase,THEMES["밤"])
+        seasonal={"봄":("#ac7183","#e0a9b9"),"여름":("#557c68","#a2c5ac"),"가을":("#9a6a42","#dfb27e"),"겨울":("#547b99","#a5c9e3")}
+        ACC=seasonal.get(getattr(self,"season",weather.season(core.now().month)),seasonal["여름"])[self.phase=="밤"]
         self.configure(bg=BG)
     def styles(self):
         s=ttk.Style(self);s.theme_use("clam")
@@ -78,6 +84,9 @@ class Omni(tk.Tk):
         clockbox=tk.Frame(self.header,bg=BG);clockbox.pack(side="right")
         self.label(clockbox,textvariable=self.time_label,size=17,bold=True).pack(anchor="e")
         self.label(clockbox,textvariable=self.date_label,size=9,fg=MUTED).pack(anchor="e")
+        conditions=self.label(clockbox,textvariable=self.weather_label,size=9,fg=ACC,cursor="hand2")
+        conditions.pack(anchor="e")
+        conditions.bind("<Button-1>",lambda e:webbrowser.open("https://open-meteo.com/"))
         self.content=tk.Frame(self.main,bg=BG,padx=24,pady=8);self.content.pack(fill="both",expand=True)
         self.footer=self.label(self.main,size=9,fg=MUTED,textvariable=self.status,anchor="w",padx=24,pady=8)
         self.footer.pack(fill="x",side="bottom")
@@ -104,14 +113,18 @@ class Omni(tk.Tk):
         for w in self.header.winfo_children():
             w.configure(bg=BG)
             if isinstance(w,tk.Label):w.configure(fg=INK)
-            for child in w.winfo_children():child.configure(bg=BG,fg=INK)
+            for child in w.winfo_children():child.configure(bg=BG,fg=ACC if child.cget("textvariable")==str(self.weather_label) else INK)
         self.footer.configure(bg=BG,fg=MUTED)
     def tick(self):
         t=core.now(); day=t.date().isoformat(); phase=core.phase(t.hour)
         self.clock.set(f"{t:%Y.%m.%d} ({'월화수목금토일'[t.weekday()]})  {t:%H:%M:%S}  KST · {phase}")
         self.time_label.set(f"{t:%H:%M:%S}  ·  {phase}")
         self.date_label.set(f"{t:%Y.%m.%d} ({'월화수목금토일'[t.weekday()]})  KST")
-        changed=(day!=self.day or phase!=self.phase)
+        season=weather.season(t.month)
+        changed=(day!=self.day or phase!=self.phase or season!=self.season)
+        self.season=season
+        self.update_weather_label(t)
+        self.request_weather()
         day_changed=day!=self.day; self.day=day;self.phase=phase
         if day_changed:
             self.store.sync(day)
@@ -120,6 +133,21 @@ class Omni(tk.Tk):
                 self.show(self.page)
             if day_changed:self.auto()
         self.after(500,self.tick)
+    def update_weather_label(self,t):
+        if self.weather_current and self.weather_current.fresh(t):
+            state=self.weather_current.label()+(" · 갱신 지연" if self.weather_failed else "")
+        elif self.weather_busy or not self.weather_failed:
+            state="서울 기온 확인 중"
+        else:
+            state="서울 기온 확인 불가"
+        self.weather_label.set(self.season+" · "+state+" · Open-Meteo")
+    def request_weather(self):
+        if self.weather_busy or time.monotonic()<self.weather_next:return
+        self.weather_busy=True
+        def work():
+            try:self.results.put(("weather",weather.fetch()))
+            except Exception:self.results.put(("weather",None))
+        threading.Thread(target=work,daemon=True).start()
     def auto(self):
         if self.busy or self.login_busy or self.update_busy or not (self.plan_enabled or self.local_enabled) or self.day in self.attempted:return
         if not self.store.daily_count(self.day) or not self.store.rows("SELECT title FROM gifts WHERE day=? AND title IS NOT NULL",(self.day,)) or self.store.growth_missing(self.day):
@@ -135,13 +163,13 @@ class Omni(tk.Tk):
         if subtitle:self.label(self.content,subtitle,10,fg=MUTED,wraplength=750,justify="left").pack(anchor="w",pady=(3,12))
     def view_home(self):
         k,g,n,lv,xp=self.store.stats()
-        self.heading("나만의 작은 서재",f"{self.phase}의 작은 방 · 오늘의 발견을 시작해 보세요.")
+        self.heading("나만의 작은 서재",f"{self.season} · {self.phase}의 작은 방 · 오늘의 발견을 시작해 보세요.")
         top=tk.Frame(self.content,bg=BG);top.pack(fill="both",expand=True)
         scene=self.card(top);scene.pack(side="left",fill="both",expand=True,padx=(0,12))
         art=tk.Canvas(scene,bg="#182431" if self.phase=="밤" else "#a88a70",highlightthickness=0,height=240)
         art.pack(fill="both",expand=True,padx=5,pady=5)
         pending=self.store.rows("SELECT 1 FROM gifts WHERE claimed=0 AND day<=?",(self.day,))
-        art.bind("<Configure>",lambda e:room_image(art,self.phase,bool(pending),self.show))
+        art.bind("<Configure>",lambda e:room_image(art,self.phase,bool(pending),self.show,self.season))
         controls=tk.Frame(scene,bg=PAPER,padx=7,pady=7);controls.pack(fill="x")
         for text,page in [("✦  책상","learn"),("✧  망원경","map"),("◇  선물","gift"),("✎  일기장","notes")]:
             self.button(controls,text,lambda p=page:self.show(p)).pack(side="left",fill="x",expand=True,padx=2)
@@ -562,7 +590,14 @@ class Omni(tk.Tk):
         except queue.Empty:pass
         else:
             typ=message[0]
-            if typ=="auth_link":
+            if typ=="weather":
+                self.weather_busy=False
+                reading=message[1]
+                self.weather_failed=not (reading and reading.fresh(core.now()))
+                if not self.weather_failed:self.weather_current=reading
+                self.weather_next=time.monotonic()+(weather.RETRY_SECONDS if self.weather_failed else weather.REFRESH_SECONDS)
+                self.update_weather_label(core.now())
+            elif typ=="auth_link":
                 self.clipboard_clear();self.clipboard_append(message[1])
                 self.status.set("인증 링크 복사 완료 · 원하는 브라우저 프로필의 주소창에 붙여넣으세요.")
                 messagebox.showinfo("다른 브라우저 로그인","인증 링크를 복사했습니다. 원하는 ChatGPT 계정으로 로그인된 브라우저의 주소창에 붙여넣으세요.\n인증 링크는 다른 사람에게 공유하지 마세요.")

@@ -36,9 +36,21 @@ v.4는 일반 유료 API 키를 사용하지 않습니다. ChatGPT 계정 및 �
 ## 🧭 현재 구현 기능
 
 <details open>
-<summary><b>📅 2026.12.27</b> — v.1 ~ v.4.1.0 (9개 버전)</summary>
+<summary><b>📅 2026.12.27</b> — v.1 ~ v.4.2.0 (10개 버전)</summary>
 
 <details open>
+<summary><b>🍂 v.4.2.0 — 한국의 사계절 · 현재 기온</b></summary>
+
+- KST 달력에 따라 봄(3~5월), 여름(6~8월), 가을(9~11월), 겨울(12~2월) 자동 전환.
+- 기존 픽셀 서재와 일중 시간대의 조명을 유지하면서 계절별 창밖 풍경과 UI 강조색 변화.
+- 상단 시계/날짜 아래 서울 기준 현재 기온(°C), 날씨, 데이터 기준 시각 표시. Open-Meteo의 현재 기상 모델 데이터 사용.
+- 날씨는 시작 시 및 15분마다 백그라운드 갱신. 실패 시 5분 뒤 재시도, 오래된 값은 실제 기온처럼 표시하지 않음.
+- 위치 추적 없이 고정된 서울 도심 좌표만 요청. 이미지/AI API 호출 및 추가 요금 없음.
+- 겨울의 설경은 계절 연출이며 실제 적설 정보는 아님.
+
+</details>
+
+<details>
 <summary><b>🌱 v.4.1.0 — 두 세계의 성장 · 픽셀 지식 · 소장품 전시장</b></summary>
 
 - 매일 KST 자정에 현실 미션과 OMNI 발전 아이디어를 각각 한 개 AI 추천. 이전 추천 기록 열람 및 진행 상태 저장.
@@ -155,6 +167,7 @@ v.4는 일반 유료 API 키를 사용하지 않습니다. ChatGPT 계정 및 �
 - SQLite / Sign in with ChatGPT OAuth (PKCE, OIDC) / Ollama 로컬 API
 - Windows DPAPI (사용자별 보호 저장) / keyring (이전 자격 증명 호환)
 - PyInstaller / GitHub Actions
+- [Open-Meteo](https://open-meteo.com/) (비상업 개인용 현재 기상 모델 데이터, 서울 고정 좌표)
 
 ## 🔐 로그인 및 보안
 - 구독 기반 요청에는 OAuth 토큰을 사용하며, 일반 유료 API 키를 읽거나 호출하지 않습니다.
@@ -163,6 +176,7 @@ v.4는 일반 유료 API 키를 사용하지 않습니다. ChatGPT 계정 및 �
 - Windows DPAPI로 OAuth 토큰을 암호화하여 Windows 사용자별로 보호 저장합니다. 기존 keyring 자격 증명은 읽을 수 있을 경우 호환됩니다. 활성 계정은 확인 후 변경되며, 보호 저장 파일은 다른 PC에서 복구 가능하다고 보장하지 않습니다. 토큰을 평문 파일로 저장하지 않습니다.
 - AI 요청에는 최근 지식/소장품 및 성장 추천 제목과 분야, OMNI 기능 정보가 포함되고, 개인 메모는 전송되지 않습니다.
 - 로컬 모델 요청은 127.0.0.1만 사용하며 클라우드 모델은 지원하지 않습니다.
+- 날씨 요청에는 서울 도심의 고정 좌표와 필요한 기온·날씨 정보만 포함합니다. 위치 추적이나 게임 데이터 전송은 없으며, 인터넷 연결 및 날씨 서비스 가용성에 의존합니다.
 
 [공식 Sign in with ChatGPT 문서](https://developers.openai.com/siwc/token-sharing-open-source) · [Ollama 문서](https://docs.ollama.com/)
 
@@ -184,9 +198,23 @@ python -m unittest discover -s tests -v
 ## 📅 날짜별 업데이트 기록
 
 <details open>
-<summary><b>📅 2026.12.27</b> — v.1 → v.4.1.0</summary>
+<summary><b>📅 2026.12.27</b> — v.1 → v.4.2.0</summary>
 
 <details open>
+<summary><b>🍂 v.4.2.0 — 한국의 사계절 · 현재 기온</b></summary>
+
+#### ✨ 신규
+- KST 달력과 시간대에 맞춘 계절별 오리지널 픽셀 창밖 풍경 및 UI 강조색.
+- 서울 중심부 기준 Open-Meteo 현재 기온·날씨 표시, 15분마다 자동 갱신.
+- 네트워크 실패 시 기온 확인 불가 또는 최근 데이터의 갱신 지연 명시. 날씨와 무관하게 계절 및 게임 기능은 오프라인에서도 작동.
+
+#### 🧪 검증
+- 계절 경계, 날씨 응답·시간·오류 처리, 창틀을 보존하는 계절 풍경 테스트. Linux 자동 테스트 47개 중 45개 통과, 별도 가상 화면 GUI 테스트 통과 (Windows 전용 DPAPI 제외).
+- 실제 Windows에서 기상 서비스 연결 및 EXE 실행 확인 필요.
+
+</details>
+
+<details>
 <summary><b>🌱 v.4.1.0 — 두 세계의 성장 · 픽셀 지식 · 소장품 전시장</b></summary>
 
 #### ✨ 신규

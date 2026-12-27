@@ -9,7 +9,7 @@ PALETTES = {
     "밤": ("#4a4b60","#222c53","#f6dda0","#5e586b","#6b4d45"),
 }
 
-def draw_room(canvas, phase, gift, callback):
+def draw_room(canvas, phase, gift, callback, season="여름"):
     canvas.delete("all")
     w=max(canvas.winfo_width(), 2); h=max(canvas.winfo_height(),2)
     scale=min(w/320,h/180); ox=(w-320*scale)/2; oy=(h-180*scale)/2
@@ -38,7 +38,10 @@ def draw_room(canvas, phase, gift, callback):
             rect(x,y,x+13,y+3,"#f6e9da"); rect(x+4,y-3,x+10,y+5,"#f6e9da")
     for i in range(9):
         x=114+i*11
-        rect(x,72-(i%3)*5,x+12,86,"#445e67" if phase=="밤" else "#77977d")
+        color={"봄":"#a9b89c","여름":"#77977d","가을":"#ba8958","겨울":"#d4e0e7"}[season]
+        if phase=="밤":color={"봄":"#70838f","여름":"#445e67","가을":"#796475","겨울":"#6c8ba9"}[season]
+        rect(x,72-(i%3)*5,x+12,86,color)
+        if season=="겨울":rect(x,72-(i%3)*5,x+12,74-(i%3)*5,"#a3bdce" if phase=="밤" else "#f0f4f2")
     rect(159,18,163,86,"#59483f"); rect(114,50,208,54,"#59483f");rect(105,86,217,92,"#6f5145")
     # Bed, sheet, pillow
     rect(13,87,92,141,"#62453d")
