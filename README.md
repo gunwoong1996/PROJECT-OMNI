@@ -8,7 +8,9 @@ AI와 함께하는 제2의 인생
 ## 🚀 바로 실행하기
 
 ### Windows EXE로 실행
-[GitHub Actions — Windows EXE](https://github.com/gunwoong1996/PROJECT-OMNI/actions/workflows/windows.yml)에서 성공한 최신 실행의 **Artifacts → PROJECT-OMNI-Windows**를 다운로드합니다. ZIP을 풀고 `PROJECT-OMNI.exe`를 더블클릭합니다. Actions 다운로드에는 GitHub 로그인이 필요할 수 있습니다.
+[GitHub Releases — 최신 EXE](https://github.com/gunwoong1996/PROJECT-OMNI/releases/latest)에서 **Assets → PROJECT-OMNI.exe**를 직접 다운로드하여 실행합니다. 압축 해제나 Python 설치가 필요하지 않습니다. 최초 v.4 릴리스는 Windows 빌드가 완료된 뒤 사용할 수 있습니다.
+
+**v.4부터** 시작 시 새 버전을 확인하고, 설정 → 업데이트 확인에서 사용자가 설치를 승인하면 최신 EXE의 SHA-256과 파일 크기를 검증한 뒤 기존 EXE를 교체하고 재시작합니다. EXE가 있는 폴더에 쓰기 권한이 필요합니다. 실패 시 기존 EXE로 복구를 시도하며, 직접 다운로드도 가능합니다. 다운로드된 EXE는 코드 서명되지 않았으며 실제 Windows에서 자동 교체 검증은 필요합니다. 이전 버전은 최초 한 번 새 EXE를 다운로드해야 합니다.
 
 ### 내 PC에서 실행 / 직접 EXE 만들기
 Python 3.12(Windows, Tcl/Tk 포함)를 설치한 후 저장소를 내려받습니다.
@@ -21,17 +23,27 @@ python app.py
 EXE가 필요하면 Windows에서 `build_windows.bat`를 더블클릭합니다. 성공하면 `dist/PROJECT-OMNI.exe`가 생성됩니다.
 
 ### 처음 실행 (추가 API 요금 방지)
-1. 설정에서 **Continue with ChatGPT**를 눌러 브라우저에서 기존 ChatGPT 계정을 연결합니다.
+1. 설정에서 **Continue with ChatGPT**를 눌러 등록된 계정을 선택하거나 **다른 계정 추가**를 누릅니다. 다른 브라우저 프로필을 사용하려면 인증 링크 복사 옵션을 선택하세요. 인증 후 OMNI가 표시하는 이메일을 확인한 뒤 연결을 적용합니다.
 2. [ChatGPT 사용량 관리](https://chatgpt.com/settings/usage)에서 앱의 추가 크레딧 사용을 끄고, OMNI의 확인란을 선택하여 저장합니다. OMNI에서 이 설정의 상태를 직접 검증할 수 없으므로 반드시 확인하세요.
 3. 무료 자동 대체를 원하면 [Ollama](https://ollama.com/download/windows)를 설치/실행하고 터미널에서 `ollama pull qwen2.5:3b`를 실행합니다. OMNI 설정에서 무료 로컬 AI 전환을 선택하고 저장합니다.
 4. 구독 한도 도달 또는 구독 해지/연결 실패 시 로컬 AI를 사용할 수 있습니다. 로컬 모델 설치가 필요하며 PC 사양에 따라 느릴 수 있습니다.
 5. 로컬 AI 없이도 **ChatGPT 수동 가져오기**에서 프롬프트를 복사해 웹 ChatGPT에 입력하고 JSON 응답을 붙여넣을 수 있습니다. 외부 앱에 대한 ChatGPT 무료 모델 자동 전환은 공식 지원되지 않습니다.
 
-v.3은 일반 유료 API 키를 사용하지 않습니다. ChatGPT 계정 및 사용량 관리는 공식 서비스에서 수행합니다.
+v.4는 일반 유료 API 키를 사용하지 않습니다. ChatGPT 계정 및 사용량 관리는 공식 서비스에서 수행합니다.
 
 ---
 
 ## 🧭 현재 구현 기능
+
+<details open>
+<summary><b>🔄 v.4 — 계정 전환 및 EXE 업데이트</b></summary>
+
+- 계정별 별도 OAuth 등록과 저장, 기존 계정 선택 및 새 계정 등록.
+- 새 계정 선택 시 기존 계정 힌트 미사용, 원하는 브라우저에서 인증 링크 열기, 이메일 확인 후 적용.
+- GitHub Releases 단일 EXE 배포 및 사용자 승인 기반 앱 내 업데이트, 기존 SQLite 기록 유지.
+- 릴리스 EXE SHA-256 및 크기 검증, 교체 실패 시 복구 시도.
+
+</details>
 
 <details open>
 <summary><b>🌙 v.3 — 나의 서재와 지식 우주</b></summary>
@@ -91,7 +103,7 @@ v.3은 일반 유료 API 키를 사용하지 않습니다. ChatGPT 계정 및 �
 - 구독 기반 요청에는 OAuth 토큰을 사용하며, 일반 유료 API 키를 읽거나 호출하지 않습니다.
 - 추가 크레딧을 사용하지 않으려면 ChatGPT에서 앱 크레딧 사용을 꺼야 합니다. OMNI는 그 설정을 읽거나 변경할 수 없습니다. 설정의 확인란이 꺼져 있으면 구독 호출을 하지 않습니다.
 - 구독 한도 도달 시 구독 요청을 중단합니다. 사용량 설정에서 직접 확인 후 재개할 수 있습니다.
-- Windows 자격 증명 관리자에 OAuth 토큰을 보관합니다. 계정 연결은 개인용 단일 등록을 기본으로 합니다.
+- Windows 자격 증명 관리자에 OAuth 토큰을 보관합니다. 계정별 등록을 별도로 보호 저장하고, 활성 계정이 명확히 확인된 뒤에만 변경합니다.
 - AI 요청에는 최근 지식/소장품 제목과 분야만 포함되고, 개인 메모는 전송되지 않습니다.
 - 로컬 모델 요청은 127.0.0.1만 사용하며 클라우드 모델은 지원하지 않습니다.
 
@@ -115,7 +127,25 @@ python -m unittest discover -s tests -v
 ## 📅 날짜별 업데이트 기록
 
 <details open>
-<summary><b>📅 2026.12.27</b> — v.1 → v.3</summary>
+<summary><b>📅 2026.12.27</b> — v.1 → v.4</summary>
+
+<details open>
+<summary><b>🔄 v.4 — 계정 선택 및 EXE 자동 업데이트</b></summary>
+
+#### ✨ 신규
+- **계정 선택**: 등록별로 자격 증명 분리, 기존 계정 선택/다른 계정 추가, 이메일 확인 후 활성화.
+- **다른 브라우저**: 인증 링크를 복사해 원하는 브라우저 프로필에서 로그인하는 옵션.
+- **릴리스 배포**: Windows 빌드 후 버전별 GitHub Release에 단일 EXE 등록.
+- **업데이트**: 시작 시 확인, 설정에서 설치 동의, SHA-256 검증 후 EXE 교체와 재시작.
+
+#### 🔧 개선
+- 기존 계정의 힌트가 새 계정에 적용되는 문제 수정. 검증된 계정 정보만 저장.
+- 기존 지식, 소장품, 메모, 경험치 및 KST 규칙 유지.
+
+#### 🧪 검증
+- 단위 테스트 23개 통과. 실제 Windows EXE 교체·계정 인증은 별도 확인 필요.
+
+</details>
 
 <details open>
 <summary><b>🌙 v.3 — 포근한 서재 · 지식 우주 · 로그인 진단</b></summary>

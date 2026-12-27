@@ -65,23 +65,69 @@ def callback_fields(path, state):
     if not hmac.compare_digest(args.get("state",[""])[0],state):return 400,{}
     return 200,{k:v[0] for k,v in args.items() if k in ("code","error","client_id")}
 
-def load():
+INDEX_ACCOUNT = "chatgpt-account-index-v4"
+
+def _read(account):
     try:
         import keyring
-        value=keyring.get_password(SERVICE,LOGIN_ACCOUNT)
+        value=keyring.get_password(SERVICE,account)
         return json.loads(value) if value else {}
     except Exception:return {}
 
-def save(profile):
+def _write(account,value):
     try:
         import keyring
-        keyring.set_password(SERVICE,LOGIN_ACCOUNT,json.dumps(profile))
+        keyring.set_password(SERVICE,account,json.dumps(value))
         return True
     except Exception:return False
 
+def _key(client):
+    return "chatgpt-registration-"+hashlib.sha256(client.encode()).hexdigest()
+
+def saved_accounts():
+    index=_read(INDEX_ACCOUNT)
+    records=[]
+    for client in index.get("clients",[]):
+        record=_read(_key(client))
+        if record.get("client_id")==client and record.get("subject"):records.append(record)
+    legacy=_read(LOGIN_ACCOUNT)
+    if legacy.get("subject") and legacy.get("client_id") and not any(r["client_id"]==legacy["client_id"] for r in records):
+        records.append(legacy)
+    return records
+
+def load():
+    index=_read(INDEX_ACCOUNT)
+    if index.get("active"):
+        record=_read(_key(index["active"]))
+        if record.get("subject"):return record
+    return _read(LOGIN_ACCOUNT)
+
+def save(profile, activate=True):
+    # Store only verified account registrations, never a pending OAuth attempt.
+    client=profile.get("client_id")
+    if not client or not profile.get("subject"):return False
+    existing=_read(_key(client))
+    if existing.get("subject") and existing["subject"]!=profile["subject"]:return False
+    if not _write(_key(client),profile):return False
+    index=_read(INDEX_ACCOUNT)
+    clients=list(dict.fromkeys(index.get("clients",[])+[client]))
+    legacy=_read(LOGIN_ACCOUNT)
+    if legacy.get("subject") and legacy.get("client_id") and legacy["client_id"] not in clients:
+        if not _write(_key(legacy["client_id"]),legacy):return False
+        clients.append(legacy["client_id"])
+    index={"clients":clients,"active":client if activate else index.get("active")}
+    if not _write(INDEX_ACCOUNT,index):return False
+    # Avoid retaining stale tokens in the legacy credential record.
+    if legacy:
+        try:
+            import keyring
+            keyring.delete_password(SERVICE,LOGIN_ACCOUNT)
+        except Exception:pass
+    return True
+
 def new_host():return "urn:uuid:"+str(uuid.uuid4())
 
-def login(host_id, previous=None, registration=None):
+def login(host_id, previous=None, registration=None, open_browser=None):
     """Browser-managed authentication, exact loopback callback, PKCE and signed ID validation."""
     previous=previous or {}
     client=previous.get("client_id") or "dynamic_agent_client"
@@ -107,9 +153,11 @@ def login(host_id, previous=None, registration=None):
         params=dict(client_id=client,ext_agent_host_id=host_id,response_type="code",redirect_uri=uri,
                     scope=SCOPE,resource=RESOURCE,state=state,nonce=nonce,code_challenge_method="S256",code_challenge=challenge)
         if client=="dynamic_agent_client":params["agent_name_hint"]="PROJECT : OMNI"
-        elif previous.get("id_token"):params["id_token_hint"]=previous["id_token"]
+        else:
+            if previous.get("id_token"):params["id_token_hint"]=previous["id_token"]
+            if previous.get("email") and previous.get("subject"):params["login_hint"]=previous["email"]
         if client!="dynamic_agent_client" and DIRECT not in previous.get("scopes",[]):params["prompt"]="consent"
-        if not webbrowser.open(AUTH+"/api/accounts/authorize?"+urlencode(params)):
+        if not (open_browser or webbrowser.open)(AUTH+"/api/accounts/authorize?"+urlencode(params)):
             raise AuthError("시스템 브라우저를 열 수 없습니다.")
         end=time.monotonic()+600
         while not result and time.monotonic()<end:server.handle_request()
@@ -127,7 +175,7 @@ def login(host_id, previous=None, registration=None):
     try:
         import jwt
     except ImportError:
-        raise AuthError("JWT 인증 구성 요소가 누락되었습니다. v.3 EXE를 다시 빌드하세요.") from None
+        raise AuthError("JWT 인증 구성 요소가 누락되었습니다. 최신 EXE를 다시 빌드하세요.") from None
     if not tokens.get("id_token"):raise AuthError("토큰 교환 응답에 ID 토큰이 없습니다.")
     try:
         id_token=tokens["id_token"]
@@ -138,7 +186,7 @@ def login(host_id, previous=None, registration=None):
     except Exception as exc:
         raise AuthError("ID 토큰 서명 검증 실패 ("+type(exc).__name__+"). Windows 시간·네트워크를 확인하세요.") from None
     if not hmac.compare_digest(str(claims["nonce"]),nonce):raise AuthError("ID 토큰 nonce가 일치하지 않습니다. 안전을 위해 인증을 종료했습니다.")
-    if previous.get("subject") and previous["subject"]!=claims["sub"]:raise AuthError("기존 연결과 다른 계정입니다. 동일 계정으로 다시 로그인하세요.")
+    if previous.get("subject") and previous["subject"]!=claims["sub"]:raise AuthError("기존 연결과 다른 계정입니다. 설정에서 다른 계정 추가를 선택하거나 올바른 계정으로 다시 로그인하세요.")
     profile=dict(client_id=client,subject=claims["sub"],email=claims.get("email","ChatGPT"),
         ext_agent_host_id=host_id,id_token=id_token,scopes=tokens.get("scope","").split(),
         access_token=tokens.get("access_token",""),refresh_token=tokens.get("refresh_token",""),

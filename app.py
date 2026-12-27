@@ -6,7 +6,7 @@ import math
 import sqlite3
 import json
 import webbrowser
-from omni import core, ai, chatgpt, local_ai, provider
+from omni import core, ai, chatgpt, local_ai, provider, updater, __version__
 from omni.art import room_image, galaxy
 
 FONT="Malgun Gothic"
@@ -33,12 +33,13 @@ class Omni(tk.Tk):
         self.local_model=self.store.get("local_model",local_ai.DEFAULT_MODEL)
         self.host_id=self.store.get("chatgpt_host_id") or chatgpt.new_host()
         self.store.set("chatgpt_host_id",self.host_id)
-        self.busy=False; self.results=queue.Queue(); self.attempted=set(); self.login_busy=False
+        self.busy=False; self.results=queue.Queue(); self.attempted=set(); self.login_busy=False; self.update_busy=False; self.available_update=None
         self.day=""; self.phase=core.phase(core.now().hour); self.page="home"; self.clock=tk.StringVar(); self.date_label=tk.StringVar(); self.time_label=tk.StringVar(); self.login_diagnostic=""; self.apply_palette()
         self.status=tk.StringVar(value="작은 방에서 시작하는 무한한 세계")
         self.styles(); self.build(); self.tick()
         self.after(150,self.poll)
         self.protocol("WM_DELETE_WINDOW",self.close)
+        self.after(2200,lambda:self.check_update(silent=True))
     def apply_palette(self):
         global BG,PAPER,INK,ACC,MUTED,SOFT,LINE,NAV
         BG,PAPER,INK,ACC,MUTED,SOFT,LINE,NAV=THEMES.get(self.phase,THEMES["밤"])
@@ -89,7 +90,7 @@ class Omni(tk.Tk):
             b.bind("<Button-1>",lambda e,x=page:self.show(x))
             b.bind("<Enter>",lambda e,b=b:b.configure(bg="#50655f"))
             b.bind("<Leave>",lambda e,b=b,c=color:b.configure(bg=c))
-        self.label(self.nav,"PROJECT : OMNI  v.3",9,bg=NAV,fg="#b6c2c4").pack(side="bottom",anchor="w")
+        self.label(self.nav,"PROJECT : OMNI  v.4",9,bg=NAV,fg="#b6c2c4").pack(side="bottom",anchor="w")
         self.label(self.nav,"제2의 인생",10,bg=NAV,fg="#efd6a6").pack(side="bottom",anchor="w",pady=6)
     def recolor(self):
         self.apply_palette();self.styles()
@@ -114,7 +115,7 @@ class Omni(tk.Tk):
             if day_changed:self.auto()
         self.after(500,self.tick)
     def auto(self):
-        if self.busy or self.login_busy or not (self.plan_enabled or self.local_enabled) or self.day in self.attempted:return
+        if self.busy or self.login_busy or self.update_busy or not (self.plan_enabled or self.local_enabled) or self.day in self.attempted:return
         if not self.store.daily_count(self.day) or not self.store.rows("SELECT title FROM gifts WHERE day=? AND title IS NOT NULL",(self.day,)):
             self.attempted.add(self.day); self.start("daily",self.day)
     def show(self,page):
@@ -250,6 +251,10 @@ class Omni(tk.Tk):
         self.list_detail(rows,[r["created"][:16].replace("T"," ")+" · "+r["body"].replace("\n"," ")[:35] for r in rows],lambda r:r["created"]+"\n\n"+r["body"])
     def view_settings(self):
         self.heading("설정","유료 API Key 호출 없이 구독 또는 무료 로컬 AI를 사용합니다.")
+        update_row=tk.Frame(self.content,bg=BG);update_row.pack(fill="x",pady=(0,6))
+        self.label(update_row,"현재 v."+__version__,10,fg=MUTED).pack(side="left",padx=(0,8))
+        self.button(update_row,"업데이트 확인",self.check_update).pack(side="left")
+        if self.available_update:self.button(update_row,"새 버전 설치",self.install_update,True).pack(side="left",padx=5)
         self.label(self.content,"ChatGPT 구독 연결",13,True).pack(anchor="w")
         info="연결되지 않음"
         if self.profile.get("subject"):info=self.profile.get("email","ChatGPT")+" · "+("구독 권한 승인" if chatgpt.DIRECT in self.profile.get("scopes",[]) else "구독 권한 없음")
@@ -260,9 +265,10 @@ class Omni(tk.Tk):
             self.button(alert,"오류 문구 복사",lambda:(self.clipboard_clear(),self.clipboard_append(self.login_diagnostic))).pack(anchor="e")
 
         line=tk.Frame(self.content,bg=BG);line.pack(fill="x")
-        self.button(line,"Continue with ChatGPT",self.login,True).pack(side="left")
+        self.button(line,"Continue with ChatGPT",self.choose_account,True).pack(side="left")
         self.button(line,"구독 사용량 관리",lambda:webbrowser.open(chatgpt.USAGE_URL)).pack(side="left",padx=5)
         self.button(line,"로그아웃",self.logout).pack(side="left",padx=5)
+        self.button(line,"다른 계정 추가",lambda:self.login({}),True).pack(side="left",padx=5)
         allowed=tk.BooleanVar(value=self.plan_enabled)
         tk.Checkbutton(self.content,text="ChatGPT에서 추가 크레딧 사용을 끈 것을 확인했고, 구독 사용을 허용합니다.",
           variable=allowed,bg=BG,fg=INK,selectcolor=BG,activebackground=BG,activeforeground=INK,font=(FONT,10),anchor="w").pack(anchor="w",pady=6)
@@ -283,7 +289,7 @@ class Omni(tk.Tk):
         self.button(row,"복사",lambda:(self.clipboard_clear(),self.clipboard_append(cmd.get()))).pack(side="left",padx=4)
         self.button(row,"Ollama 설치",lambda:webbrowser.open("https://ollama.com/download/windows")).pack(side="left")
         def save():
-            if self.busy or self.login_busy:return
+            if self.busy or self.login_busy or self.update_busy:return
             self.plan_enabled=bool(allowed.get() and chatgpt.DIRECT in self.profile.get("scopes",[]))
             self.local_enabled=local.get();self.local_model=model.get()
             self.store.set("plan_enabled",str(int(self.plan_enabled)))
@@ -291,18 +297,56 @@ class Omni(tk.Tk):
             self.attempted.discard(self.day);self.status.set("설정 저장 완료");self.auto()
         self.button(self.content,"저장 및 오늘의 콘텐츠 준비",save,True).pack(anchor="w",pady=10)
         self.label(self.content,f"데이터 위치: {core.data_dir()}",10,fg=MUTED).pack(anchor="w")
-    def login(self):
-        if self.busy or self.login_busy:return
-        self.login_busy=True;self.login_diagnostic="";self.status.set("브라우저에서 ChatGPT 계정 로그인 및 권한을 승인하세요.")
-        previous=dict(self.profile);host=self.host_id
+    def choose_account(self):
+        if self.busy or self.login_busy or self.update_busy:return
+        accounts=chatgpt.saved_accounts()
+        if not accounts:return self.login({})
+        win=tk.Toplevel(self);win.title("ChatGPT 계정 선택");win.configure(bg=BG);win.transient(self);win.grab_set()
+        self.label(win,"연결할 ChatGPT 계정을 선택하세요.",13,True).pack(padx=20,pady=12)
+        def choose(profile):
+            win.destroy();self.login(profile)
+        for account in accounts:
+            label=account.get("email","ChatGPT")+" · "+account["client_id"][-8:]
+            self.button(win,label,lambda account=account:choose(account)).pack(fill="x",padx=20,pady=4)
+        self.button(win,"다른 계정 / 워크스페이스 추가",lambda:choose({}),True).pack(fill="x",padx=20,pady=12)
+    def login(self,previous=None):
+        if self.busy or self.login_busy or self.update_busy:return
+        previous=dict(previous or {})
+        manual_browser=False
+        if not previous:
+            choice=messagebox.askyesnocancel("다른 계정 연결","기본 브라우저에서 계정 선택 화면을 열까요?\n\n예: 기본 브라우저 사용\n아니요: 인증 링크 복사 후 원하는 브라우저·프로필에서 열기\n취소: 연결 중단")
+            if choice is None:return
+            manual_browser=not choice
+        self.login_busy=True;self.login_diagnostic="";self.status.set("브라우저에서 원하는 계정과 워크스페이스를 선택하세요.")
+        host=self.host_id
         def worker():
             try:
-                profile=chatgpt.login(host,previous,registration=lambda client:chatgpt.save(dict(previous,client_id=client)))
-                saved=chatgpt.save(profile);self.results.put(("login",profile,saved))
+                def copy_link(url):
+                    self.results.put(("auth_link",url));return True
+                profile=chatgpt.login(host,previous,open_browser=copy_link if manual_browser else None)
+                self.results.put(("login",profile))
             except Exception as exc:self.results.put(("login_error",chatgpt.login_message(exc)))
         threading.Thread(target=worker,daemon=True).start()
+    def check_update(self,silent=False):
+        if self.update_busy:return
+        self.update_busy=True
+        def worker():
+            try:self.results.put(("update_checked",updater.check(),silent))
+            except Exception:self.results.put(("update_failed",silent))
+        threading.Thread(target=worker,daemon=True).start()
+    def install_update(self):
+        if self.busy or self.login_busy or self.update_busy or not self.available_update:return
+        if not updater.can_install():
+            webbrowser.open(updater.RELEASES);return
+        if not messagebox.askyesno("OMNI 업데이트","GitHub에서 최신 EXE를 내려받아 검증한 뒤 재시작할까요?\n기존 지식·소장품·메모는 유지됩니다."):return
+        self.update_busy=True;self.status.set("최신 EXE 다운로드 및 SHA-256 검증 중...")
+        release=self.available_update
+        def worker():
+            try:self.results.put(("update_ready",updater.download(release)))
+            except Exception:self.results.put(("update_failed",False))
+        threading.Thread(target=worker,daemon=True).start()
     def logout(self):
-        if self.busy or self.login_busy:return
+        if self.busy or self.login_busy or self.update_busy:return
         self.login_busy=True;self.plan_enabled=False;self.store.set("plan_enabled","0")
         profile=dict(self.profile)
         def worker():
@@ -336,7 +380,7 @@ class Omni(tk.Tk):
             except (ValueError,sqlite3.IntegrityError,IndexError):messagebox.showwarning("가져오기","JSON 형식, 분류 또는 중복 제목을 확인하세요.",parent=win)
         self.button(win,"콘텐츠 등록",commit,True).pack(anchor="e",padx=12,pady=8)
     def start(self,kind,day):
-        if self.busy or self.login_busy:self.status.set("AI가 콘텐츠를 준비 중입니다. 잠시 기다려 주세요.");return
+        if self.busy or self.login_busy or self.update_busy:self.status.set("AI가 콘텐츠를 준비 중입니다. 잠시 기다려 주세요.");return
         prepared=self.spec(kind,day)
         if not prepared:self.status.set("이미 오늘의 콘텐츠가 준비되어 있습니다.");return
         if not (self.plan_enabled or self.local_enabled):
@@ -353,15 +397,42 @@ class Omni(tk.Tk):
         except queue.Empty:pass
         else:
             typ=message[0]
-            if typ=="login":
-                self.login_busy=False;self.login_diagnostic="";self.profile=message[1]
-                self.plan_enabled=False;self.store.set("plan_enabled","0")
-                self.status.set("ChatGPT 연결 완료. 구독 사용·크레딧 설정을 확인하세요." if message[2] else "연결 완료 · 자격 증명 저장 실패, 현재 실행 중에만 사용")
-                self.show("settings")
+            if typ=="auth_link":
+                self.clipboard_clear();self.clipboard_append(message[1])
+                self.status.set("인증 링크 복사 완료 · 원하는 브라우저 프로필의 주소창에 붙여넣으세요.")
+                messagebox.showinfo("다른 브라우저 로그인","인증 링크를 복사했습니다. 원하는 ChatGPT 계정으로 로그인된 브라우저의 주소창에 붙여넣으세요.\n인증 링크는 다른 사람에게 공유하지 마세요.")
+            elif typ=="login":
+                self.login_diagnostic=""
+                profile=message[1]
+                if messagebox.askyesno("연결 계정 확인",profile.get("email","ChatGPT")+"\n이 계정을 OMNI에서 사용할까요?"):
+                    changed=self.profile.get("client_id")!=profile["client_id"]
+                    self.profile=profile;saved=chatgpt.save(profile)
+                    self.plan_enabled=False;self.store.set("plan_enabled","0")
+                    if changed:
+                        self.plan_paused=False;self.store.set("plan_paused","0")
+                    self.status.set("ChatGPT 연결 완료. 구독 사용·크레딧 설정을 확인하세요." if saved else "연결 완료 · 자격 증명 저장 실패, 현재 실행 중에만 사용")
+                else:self.status.set("새 연결을 적용하지 않았습니다.")
+                self.login_busy=False;self.show("settings")
             elif typ=="login_error":
                 self.login_busy=False;self.login_diagnostic=message[1];self.status.set("ChatGPT 연결 실패 · 설정에서 오류 세부 정보 확인");self.show("settings")
             elif typ=="logout":
                 self.login_busy=False;self.profile=message[1];self.status.set("로그아웃 완료" if message[2] else "로컬 로그아웃 완료. 원격 연결은 ChatGPT 설정에서 확인하세요.");self.show("settings")
+            elif typ=="update_checked":
+                self.update_busy=False;self.available_update=message[1];self.auto()
+                if self.available_update:
+                    self.status.set("새 OMNI 버전이 있습니다 · 설정에서 업데이트")
+                    if self.page=="settings":self.show("settings")
+                    if not message[2] and messagebox.askyesno("업데이트","새 버전이 있습니다. 지금 설치할까요?"):self.install_update()
+                elif not message[2]:messagebox.showinfo("업데이트","현재 최신 버전입니다.")
+            elif typ=="update_failed":
+                self.update_busy=False;self.auto()
+                if not message[1]:messagebox.showerror("업데이트","업데이트 확인 또는 다운로드에 실패했습니다. GitHub Releases를 확인하세요.")
+            elif typ=="update_ready":
+                try:
+                    updater.launch(message[1])
+                    self.store.close();self.destroy();return
+                except Exception:
+                    self.update_busy=False;messagebox.showerror("업데이트","설치 시작에 실패했습니다. GitHub Releases에서 EXE를 받아 실행하세요.")
             elif typ=="generated":
                 _,kind,day,result,profile=message;self.busy=False;self.profile=profile
                 self.plan_paused=result.paused;self.store.set("plan_paused",str(int(result.paused)))
@@ -378,8 +449,8 @@ class Omni(tk.Tk):
                 if day!=self.day:self.auto()
         self.after(150,self.poll)
     def close(self):
-        if (self.busy or self.login_busy) and not messagebox.askyesno("종료","AI 생성 중입니다. 종료하면 이번 결과는 저장되지 않을 수 있습니다. 종료할까요?"):return
+        if (self.busy or self.login_busy or self.update_busy) and not messagebox.askyesno("종료","AI 생성 중입니다. 종료하면 이번 결과는 저장되지 않을 수 있습니다. 종료할까요?"):return
         self.store.close();self.destroy()
 
 if __name__=="__main__":
-    Omni().mainloop()
+    if not updater.handle_helper():Omni().mainloop()

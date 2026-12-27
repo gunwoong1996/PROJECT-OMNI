@@ -1,1 +1,2 @@
-"""PROJECT : OMNI v.3."""
+"""PROJECT : OMNI."""
+__version__ = "4.0.0"
