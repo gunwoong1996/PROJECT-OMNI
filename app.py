@@ -6,6 +6,7 @@ import math
 import sqlite3
 import json
 import webbrowser
+import os
 from omni import core, ai, chatgpt, local_ai, provider, updater, __version__
 from omni.art import room_image, galaxy
 
@@ -90,7 +91,7 @@ class Omni(tk.Tk):
             b.bind("<Button-1>",lambda e,x=page:self.show(x))
             b.bind("<Enter>",lambda e,b=b:b.configure(bg="#50655f"))
             b.bind("<Leave>",lambda e,b=b,c=color:b.configure(bg=c))
-        self.label(self.nav,"PROJECT : OMNI  v.4",9,bg=NAV,fg="#b6c2c4").pack(side="bottom",anchor="w")
+        self.label(self.nav,"PROJECT : OMNI  v."+__version__,9,bg=NAV,fg="#b6c2c4").pack(side="bottom",anchor="w")
         self.label(self.nav,"제2의 인생",10,bg=NAV,fg="#efd6a6").pack(side="bottom",anchor="w",pady=6)
     def recolor(self):
         self.apply_palette();self.styles()
@@ -263,6 +264,8 @@ class Omni(tk.Tk):
             alert=self.card(self.content,padx=9,pady=8);alert.pack(fill="x",pady=(0,7))
             self.label(alert,self.login_diagnostic,10,True,wraplength=680,justify="left").pack(anchor="w")
             self.button(alert,"오류 문구 복사",lambda:(self.clipboard_clear(),self.clipboard_append(self.login_diagnostic))).pack(anchor="e")
+            if "시간 검증 실패" in self.login_diagnostic or "ExpiredSignatureError" in self.login_diagnostic:
+                self.button(alert,"Windows 날짜 및 시간 열기",self.open_time_settings,True).pack(anchor="w")
 
         line=tk.Frame(self.content,bg=BG);line.pack(fill="x")
         self.button(line,"Continue with ChatGPT",self.choose_account,True).pack(side="left")
@@ -297,6 +300,9 @@ class Omni(tk.Tk):
             self.attempted.discard(self.day);self.status.set("설정 저장 완료");self.auto()
         self.button(self.content,"저장 및 오늘의 콘텐츠 준비",save,True).pack(anchor="w",pady=10)
         self.label(self.content,f"데이터 위치: {core.data_dir()}",10,fg=MUTED).pack(anchor="w")
+    def open_time_settings(self):
+        try:os.startfile("ms-settings:dateandtime")
+        except (AttributeError,OSError):messagebox.showinfo("시간 동기화","Windows 설정 → 시간 및 언어 → 날짜 및 시간 → 지금 동기화를 실행하세요.")
     def choose_account(self):
         if self.busy or self.login_busy or self.update_busy:return
         accounts=chatgpt.saved_accounts()

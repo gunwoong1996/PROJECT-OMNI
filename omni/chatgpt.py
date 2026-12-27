@@ -19,6 +19,7 @@ AUTH = "https://auth.openai.com"
 RESOURCE = "https://api.openai.com/v1"
 SCOPE = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
 DIRECT = "chatgpt.tokens.use.direct"
+CLOCK_SKEW_SECONDS = 60
 USAGE_URL = "https://chatgpt.com/settings/usage"
 SERVICE = "PROJECT-OMNI"
 LOGIN_ACCOUNT = "chatgpt-oauth-profile"
@@ -127,6 +128,32 @@ def save(profile, activate=True):
 
 def new_host():return "urn:uuid:"+str(uuid.uuid4())
 
+def validate_id_token(id_token, client, nonce, signing_key=None):
+    """Verify signed identity, with bounded skew for not-before/issued-at."""
+    try:
+        import jwt
+    except ImportError:
+        raise AuthError("JWT 인증 구성 요소가 누락되었습니다. 최신 EXE를 다시 빌드하세요.") from None
+    try:
+        if signing_key is None:
+            jwks=jwt.PyJWKClient(AUTH+"/.well-known/jwks.json",timeout=15)
+            signing_key=jwks.get_signing_key_from_jwt(id_token).key
+        claims=jwt.decode(id_token,signing_key,algorithms=["RS256","ES256"],
+                          audience=client,issuer=AUTH,leeway=CLOCK_SKEW_SECONDS,
+                          options={"require":["exp","iss","aud","sub","nonce"]})
+        # PyJWT leeway affects every temporal claim. Keep expiration strict.
+        if int(claims["exp"])<=time.time():
+            raise jwt.ExpiredSignatureError("Token expired")
+    except jwt.ImmatureSignatureError:
+        raise AuthError("PC 시간 검증 실패: 토큰 발급 시각과 60초 이상 차이 납니다. Windows 날짜 및 시간에서 지금 동기화한 뒤 다시 로그인하세요.","ImmatureSignatureError") from None
+    except jwt.ExpiredSignatureError:
+        raise AuthError("ID 토큰이 만료되었습니다. Windows 시간을 동기화하고 다시 로그인하세요.","ExpiredSignatureError") from None
+    except Exception as exc:
+        raise AuthError("ID 토큰 서명 검증 실패 ("+type(exc).__name__+"). Windows 시간·네트워크를 확인하세요.") from None
+    if not isinstance(claims["nonce"],str) or not hmac.compare_digest(claims["nonce"].encode(),nonce.encode()):
+        raise AuthError("ID 토큰 nonce가 일치하지 않습니다. 안전을 위해 인증을 종료했습니다.")
+    return claims
+
 def login(host_id, previous=None, registration=None, open_browser=None):
     """Browser-managed authentication, exact loopback callback, PKCE and signed ID validation."""
     previous=previous or {}
@@ -172,20 +199,9 @@ def login(host_id, previous=None, registration=None, open_browser=None):
     elif returned and returned!=client:raise AuthError("클라이언트 ID 불일치")
     tokens=_form(AUTH+"/api/accounts/oauth/token",dict(grant_type="authorization_code",client_id=client,
         code=result["code"],code_verifier=verifier,redirect_uri=uri,resource=RESOURCE))
-    try:
-        import jwt
-    except ImportError:
-        raise AuthError("JWT 인증 구성 요소가 누락되었습니다. 최신 EXE를 다시 빌드하세요.") from None
     if not tokens.get("id_token"):raise AuthError("토큰 교환 응답에 ID 토큰이 없습니다.")
-    try:
-        id_token=tokens["id_token"]
-        jwks=jwt.PyJWKClient(AUTH+"/.well-known/jwks.json",timeout=15)
-        signing_key=jwks.get_signing_key_from_jwt(id_token)
-        claims=jwt.decode(id_token,signing_key.key,algorithms=["RS256","ES256"],audience=client,issuer=AUTH,
-                          options={"require":["exp","iss","aud","sub","nonce"]})
-    except Exception as exc:
-        raise AuthError("ID 토큰 서명 검증 실패 ("+type(exc).__name__+"). Windows 시간·네트워크를 확인하세요.") from None
-    if not hmac.compare_digest(str(claims["nonce"]),nonce):raise AuthError("ID 토큰 nonce가 일치하지 않습니다. 안전을 위해 인증을 종료했습니다.")
+    id_token=tokens["id_token"]
+    claims=validate_id_token(id_token,client,nonce)
     if previous.get("subject") and previous["subject"]!=claims["sub"]:raise AuthError("기존 연결과 다른 계정입니다. 설정에서 다른 계정 추가를 선택하거나 올바른 계정으로 다시 로그인하세요.")
     profile=dict(client_id=client,subject=claims["sub"],email=claims.get("email","ChatGPT"),
         ext_agent_host_id=host_id,id_token=id_token,scopes=tokens.get("scope","").split(),

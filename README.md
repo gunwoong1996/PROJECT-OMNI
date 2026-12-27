@@ -36,6 +36,15 @@ v.4는 일반 유료 API 키를 사용하지 않습니다. ChatGPT 계정 및 �
 ## 🧭 현재 구현 기능
 
 <details open>
+<summary><b>🕰️ v.4.0.1 — 로그인 시간 검증 수정</b></summary>
+
+- 인증 토큰 발급·사용 가능 시각의 최대 60초 오차 허용.
+- 토큰 서명, 발급자, 대상, nonce 및 만료 시각 검증 유지.
+- 시간 오류 안내와 Windows 날짜 및 시간 설정 바로가기 추가. 큰 시간 오차는 PC 시계 동기화 필요.
+
+</details>
+
+<details open>
 <summary><b>🔄 v.4 — 계정 전환 및 EXE 업데이트</b></summary>
 
 - 계정별 별도 OAuth 등록과 저장, 기존 계정 선택 및 새 계정 등록.
@@ -127,7 +136,21 @@ python -m unittest discover -s tests -v
 ## 📅 날짜별 업데이트 기록
 
 <details open>
-<summary><b>📅 2026.12.27</b> — v.1 → v.4</summary>
+<summary><b>📅 2026.12.27</b> — v.1 → v.4.0.1</summary>
+
+<details open>
+<summary><b>🕰️ v.4.0.1 — 인증 토큰 시간 오차 수정</b></summary>
+
+#### 🔧 개선
+- **ImmatureSignatureError**: 발급·사용 가능 시각에 최대 60초 오차 허용. 서명과 만료·nonce 등 나머지 검증 유지.
+- 시간 오차가 큰 경우 Windows 시간 동기화 안내 및 설정 바로가기.
+- v.4부터 앱 내 업데이트 확인으로 새 EXE 설치 가능.
+
+#### 🧪 검증
+- 자동 테스트 27개 통과. 실제 서명된 테스트 JWT로 작은 시간 오차 허용, 큰 시간 오차 및 만료·잘못된 서명·대상·발급자·nonce 거절 확인.
+- 실제 Windows 계정 인증은 별도 확인 필요.
+
+</details>
 
 <details open>
 <summary><b>🔄 v.4 — 계정 선택 및 EXE 자동 업데이트</b></summary>
