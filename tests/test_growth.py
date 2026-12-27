@@ -60,7 +60,7 @@ class GrowthTests(unittest.TestCase):
         self.assertEqual(a[0].tobytes(),knowledge_art.illustration("펭귄의 발","자연과학")[0].tobytes())
         video,visual=map(urlsplit,knowledge_art.links("펭귄의 발"))
         self.assertEqual(video.netloc,"www.youtube.com");self.assertIn("펭귄의 발",parse_qs(video.query)["search_query"][0])
-        self.assertEqual(visual.netloc,"commons.wikimedia.org")
+        self.assertEqual(visual.netloc,"www.google.com")
 
     def test_collectible_gallery_sprites(self):
         for category in core.GIFT_CATEGORIES:

@@ -29,7 +29,7 @@ class GameUiTests(unittest.TestCase):
                 self.assertIn("겨울 · 서울 -3.2°C",w.weather_label.get())
                 w.show("home");w.update()
                 self.assertTrue(any(isinstance(v,tk.Canvas) and getattr(v,"_omni_photo",None) for v in descendants(w.content)))
-                items=[dict(title=f"지식 {i}",category=c,subcategory="학문",body="아주 긴 지식 설명\n"*100,source="참고 자료") for i,c in enumerate(core.CATEGORIES[:3])]
+                items=[dict(title=f"지식 {i}",category=c,subcategory="학문",body=(f"아주 긴 지식 {i} 설명\n"*100),source="참고 자료") for i,c in enumerate(core.CATEGORIES[:3])]
                 gift=dict(title="테스트 선물",category=core.GIFT_CATEGORIES[0],body="소장품 설명\n"*100,source="참고 자료")
                 w.store.save(w.day,items,gift,growth={"mission":{"title":"10분 서재 정리","body":"책상을 정리해 집중 환경을 만들자","action":"물건 다섯 개 제자리에 놓기"},"idea":{"title":"별자리 테마","body":"새 지도 장식","action":"별자리 화면 설계"}})
                 def button(label):
@@ -60,15 +60,21 @@ class GameUiTests(unittest.TestCase):
                 self.assertTrue(any(isinstance(v,tk.Label) and "테스트 선물" in v.cget("text") for v in descendants(w.content)))
                 w.show("gift");w.update()
                 self.assertEqual(len(w.store.rows("SELECT * FROM gifts WHERE claimed=0 AND day=?",(w.day,))),0)
-                w.show("growth");w.update();button("현실 미션 완료 (+10 EXP)").invoke();w.update()
+                w.show("growth");w.update()
+                self.assertFalse(any(isinstance(v,tk.Label) and "별자리 테마" in v.cget("text") for v in descendants(w.content)))
+                button("현실 미션 완료 (+10 EXP)").invoke();w.update()
                 self.assertEqual(w.store.growth_stats(),(1,0))
-                button("아이디어 채택").invoke();w.update()
+                w.select_growth("idea");w.update();button("아이디어 채택").invoke();w.update()
                 # Select the idea's row again; adoption does not mark implementation.
                 labels=[v for v in descendants(w.content) if isinstance(v,tk.Label) and "별자리 테마" in v.cget("text")]
                 labels[0].event_generate("<Button-1>");w.update()
                 with patch("app.messagebox.askyesno",return_value=True):
                     button("실제 구현 완료 (+10 EXP)").invoke()
                 w.update();self.assertEqual(w.store.growth_stats(),(1,1))
+                from datetime import date,timedelta
+                w.day=(date.fromisoformat(w.day)+timedelta(days=7)).isoformat()
+                w.show("review");w.update()
+                self.assertTrue(any(isinstance(v,tk.Label) and "미개봉 복습 편지 1개" in v.cget("text") for v in descendants(w.content)))
             finally:
                 w.store.close();w.destroy()
 

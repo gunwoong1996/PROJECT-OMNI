@@ -6,6 +6,7 @@ import unicodedata
 from datetime import datetime, timedelta, timezone, date
 from pathlib import Path
 import os
+from . import knowledge as knowledge_tools
 
 KST = timezone(timedelta(hours=9), "KST")
 GROWTH_KINDS=("mission","idea")
@@ -39,6 +40,13 @@ class Store:
             title TEXT NOT NULL, norm TEXT UNIQUE NOT NULL, category TEXT NOT NULL,
             subcategory TEXT NOT NULL, body TEXT NOT NULL, source TEXT NOT NULL,
             daily INTEGER NOT NULL, learned INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS learned_dates(
+            knowledge_id INTEGER PRIMARY KEY REFERENCES knowledge(id), learned_day TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS review_letters(
+            day TEXT PRIMARY KEY, knowledge_id INTEGER NOT NULL REFERENCES knowledge(id),
+            result TEXT CHECK(result IN ('remembered','again')), answered_day TEXT);
+        CREATE TABLE IF NOT EXISTS knowledge_sources(
+            knowledge_id INTEGER PRIMARY KEY REFERENCES knowledge(id), checked TEXT NOT NULL, status TEXT NOT NULL, results TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS gifts(
             day TEXT PRIMARY KEY REFERENCES days(day), title TEXT, norm TEXT UNIQUE,
             category TEXT, body TEXT, source TEXT, claimed INTEGER NOT NULL DEFAULT 0);
@@ -76,6 +84,12 @@ class Store:
         return self.db.execute("SELECT COUNT(*) FROM knowledge WHERE day=? AND daily=1", (day,)).fetchone()[0]
     def titles(self):
         return [r[0] for r in self.rows("SELECT title FROM knowledge ORDER BY id DESC LIMIT 250")], [r[0] for r in self.rows("SELECT title FROM gifts WHERE title IS NOT NULL ORDER BY day DESC LIMIT 250")]
+    def source_record(self,item_id):
+        row=self.db.execute("SELECT * FROM knowledge_sources WHERE knowledge_id=?",(item_id,)).fetchone()
+        return (row["checked"],row["status"],json.loads(row["results"])) if row else None
+    def save_sources(self,item_id,results,status):
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO knowledge_sources VALUES (?,?,?,?)",(item_id,now().isoformat(timespec="minutes"),status,json.dumps(results,ensure_ascii=False)))
     def growth_missing(self,day):
         found={r[0] for r in self.rows("SELECT kind FROM growth WHERE day=?",(day,))}
         return tuple(k for k in GROWTH_KINDS if k not in found)
@@ -98,7 +112,13 @@ class Store:
         if not daily and len(items) != 1:
             raise ValueError("추가 지식은 한 번에 하나씩 생성합니다.")
         with self.db:
+            # Compare every saved entry (including unlearned), not only the recent prompt window.
+            existing=[(r["title"],knowledge_tools.signature(r)) for r in self.rows("SELECT title,subcategory,body FROM knowledge")] if items else []
             for item in items:
+                sig=knowledge_tools.signature(item)
+                match=next((title for title,old in existing if knowledge_tools.duplicate(sig,old)),None)
+                if match:raise ValueError(f"유사 지식 발견: {match}")
+                existing.append((item["title"],sig))
                 self.db.execute("INSERT INTO knowledge(day,title,norm,category,subcategory,body,source,daily) VALUES (?,?,?,?,?,?,?,?)",
                     (day,item["title"],normalized(item["title"]),item["category"],item["subcategory"],item["body"],item["source"],int(daily)))
             for kind,item in (growth or {}).items():
@@ -109,9 +129,37 @@ class Store:
                     (gift["title"],normalized(gift["title"]),gift["category"],gift["body"],gift["source"],day))
                 if cur.rowcount != 1:
                     raise ValueError("이미 생성된 선물입니다.")
-    def learn(self, item_id):
+    def learn(self, item_id, day=None):
         with self.db:
-            self.db.execute("UPDATE knowledge SET learned=1 WHERE id=?", (item_id,))
+            cur=self.db.execute("UPDATE knowledge SET learned=1 WHERE id=? AND learned=0", (item_id,))
+            if cur.rowcount:self.db.execute("INSERT OR IGNORE INTO learned_dates VALUES (?,?)",(item_id,day or now().date().isoformat()))
+    def prepare_review(self,day):
+        cutoff=(date.fromisoformat(day)-timedelta(days=7)).isoformat()
+        with self.db:
+            if self.db.execute("SELECT 1 FROM review_letters WHERE day=?",(day,)).fetchone():return
+            rows=self.rows("""SELECT k.id, COALESCE(ld.learned_day,k.day) AS learned_day,
+                    MAX(r.answered_day) AS last_day, SUM(CASE WHEN r.result='remembered' THEN 1 ELSE 0 END) AS remembered,
+                    SUM(CASE WHEN r.result IS NULL AND r.day IS NOT NULL THEN 1 ELSE 0 END) AS pending
+                    FROM knowledge k LEFT JOIN learned_dates ld ON k.id=ld.knowledge_id
+                    LEFT JOIN review_letters r ON k.id=r.knowledge_id
+                    WHERE k.learned=1 GROUP BY k.id ORDER BY learned_day,k.id""")
+            for r in rows:
+                if r["pending"]:continue
+                if r["last_day"]:
+                    last=self.db.execute("SELECT result FROM review_letters WHERE knowledge_id=? AND answered_day=? ORDER BY day DESC LIMIT 1",(r["id"],r["last_day"])).fetchone()[0]
+                    wait=1 if last=="again" else min(30,7*max(1,r["remembered"]))
+                    due=(date.fromisoformat(r["last_day"])+timedelta(days=wait)).isoformat()<=day
+                else:due=r["learned_day"]<=cutoff
+                if due:
+                    self.db.execute("INSERT INTO review_letters(day,knowledge_id) VALUES (?,?)",(day,r["id"]));break
+    def answer_review(self,day,result,today):
+        if result not in ("remembered","again"):raise ValueError("잘못된 복습 상태")
+        with self.db:
+            cur=self.db.execute("UPDATE review_letters SET result=?,answered_day=? WHERE day=? AND result IS NULL",(result,today,day))
+            return cur.rowcount==1
+    def review_rows(self):
+        return self.rows("""SELECT r.day AS letter_day,r.result,r.answered_day,k.* FROM review_letters r
+            JOIN knowledge k ON r.knowledge_id=k.id ORDER BY r.result IS NOT NULL,r.day DESC""")
     def claim(self, day):
         with self.db:
             self.db.execute("UPDATE gifts SET claimed=1 WHERE day=? AND title IS NOT NULL", (day,))
@@ -125,7 +173,8 @@ class Store:
         g = self.db.execute("SELECT COUNT(*) FROM gifts WHERE claimed=1").fetchone()[0]
         n = self.db.execute("SELECT COUNT(*) FROM notes").fetchone()[0]
         m,i=self.growth_stats()
-        xp = k*10 + g*10 + n*5 + (m+i)*10
+        reviews=self.db.execute("SELECT COUNT(*) FROM review_letters WHERE result IS NOT NULL").fetchone()[0]
+        xp = k*10 + g*10 + n*5 + (m+i)*10 + reviews*5
         return k,g,n,xp//100+1,xp%100
     def close(self):
         self.db.close()

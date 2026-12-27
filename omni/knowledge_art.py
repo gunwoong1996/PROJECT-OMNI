@@ -35,7 +35,7 @@ def links(title):
     # These are search destinations, not invented specific video/source URLs.
     query=title.strip()[:160]
     return ("https://www.youtube.com/results?"+urlencode({"search_query":query+" 설명"}),
-            "https://commons.wikimedia.org/w/index.php?"+urlencode({"search":query,"title":"Special:MediaSearch","type":"image"}))
+            "https://www.google.com/search?"+urlencode({"q":query,"tbm":"isch"}))
 
 def illustration(title,category,scale=2):
     key=motif(title,category)
@@ -124,3 +124,15 @@ def illustration(title,category,scale=2):
         for y in range(31,48,5):d.line((48,y,72,y+3),fill="#9f8a72");d.line((84,y+3,110,y),fill="#9f8a72")
         d.line((78,28,78,57),fill=dark,width=2)
     return im.resize((w*scale,h*scale),Image.Resampling.NEAREST),NAMES[key]
+
+def envelope(scale=3):
+    """Original pixel letter icon for the memory postbox."""
+    im=Image.new("RGBA",(64,40));d=ImageDraw.Draw(im)
+    d.rectangle((9,10,55,34),fill="#283748")
+    d.rectangle((8,8,53,32),fill="#b59064")
+    d.rectangle((10,10,51,30),fill="#f2ddba")
+    d.polygon([(10,30),(30,15),(51,30)],fill="#d9b88b")
+    d.polygon([(10,10),(51,10),(30,24)],fill="#f8e9cf")
+    d.rectangle((27,20,33,26),fill="#a86666")
+    d.rectangle((29,21,31,25),fill="#e4bc86");d.rectangle((28,22,32,24),fill="#e4bc86")
+    return im.resize((64*scale,40*scale),Image.Resampling.NEAREST)
