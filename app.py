@@ -79,7 +79,7 @@ class Omni(tk.Tk):
         return tk.Frame(parent,bg=PAPER,highlightbackground=LINE,highlightthickness=1,**kw)
     def build(self):
         self.shell=tk.Frame(self,bg=BG);self.shell.pack(fill="both",expand=True)
-        self.nav=tk.Frame(self.shell,bg=NAV,width=205,padx=15,pady=20);self.nav.pack(side="left",fill="y");self.nav.pack_propagate(False)
+        self.nav=tk.Frame(self.shell,bg=NAV,width=205,padx=15,pady=12);self.nav.pack(side="left",fill="y");self.nav.pack_propagate(False)
         self.main=tk.Frame(self.shell,bg=BG);self.main.pack(side="left",fill="both",expand=True)
         self.header=tk.Frame(self.main,bg=BG,padx=25,pady=13);self.header.pack(fill="x")
         self.header_title=self.label(self.header,"나의 방",16,True);self.header_title.pack(side="left")
@@ -97,16 +97,37 @@ class Omni(tk.Tk):
         for child in self.nav.winfo_children():child.destroy()
         self.nav.configure(bg=NAV)
         self.label(self.nav,"✦   OMNI",23,True,bg=NAV,fg="#efd6a6").pack(anchor="w",pady=(5,0))
-        self.label(self.nav,"작은 방, 무한한 우주",10,bg=NAV,fg="#c6c7c4").pack(anchor="w",pady=(3,24))
-        for page,icon,title in NAV_ITEMS:
+        self.label(self.nav,"작은 방, 무한한 우주",10,bg=NAV,fg="#c6c7c4").pack(anchor="w",pady=(3,12))
+        items={page:(icon,title) for page,icon,title in NAV_ITEMS}
+        order=self.store.nav_order(list(items))
+        drag={"page":None,"y":0}
+        def press(e,page):
+            drag.update(page=page,y=e.y_root)
+        def release(e,page):
+            if drag["page"]!=page:return
+            if abs(e.y_root-drag["y"])<7:
+                self.show(page);return
+            target=next((key for key,widget in widgets.items() if widget.winfo_rooty()<=e.y_root<widget.winfo_rooty()+widget.winfo_height()),None)
+            if target is None:
+                target=order[0] if e.y_root<widgets[order[0]].winfo_rooty() else order[-1]
+            if target!=page:
+                old=order.index(page);new=order.index(target)
+                order.pop(old);order.insert(new,page)
+                self.store.save_nav_order(order);self.refresh_nav()
+        widgets={}
+        for page in order:
+            icon,title=items[page]
             selected=self.page==page
             color="#456257" if selected else NAV
             b=tk.Label(self.nav,text=icon+"   "+title,bg=color,fg="#fff0d5" if selected else "#d0d9d5",
-                       font=(FONT,11,"bold" if selected else "normal"),anchor="w",padx=12,pady=8,cursor="hand2")
+                       font=(FONT,11,"bold" if selected else "normal"),anchor="w",padx=12,pady=5,cursor="hand2")
             b.pack(fill="x",pady=2)
-            b.bind("<Button-1>",lambda e,x=page:self.show(x))
+            widgets[page]=b
+            b.bind("<Button-1>",lambda e,x=page:press(e,x))
+            b.bind("<ButtonRelease-1>",lambda e,x=page:release(e,x))
             b.bind("<Enter>",lambda e,b=b:b.configure(bg="#50655f"))
             b.bind("<Leave>",lambda e,b=b,c=color:b.configure(bg=c))
+        self.label(self.nav,"메뉴를 끌어 순서 변경",9,bg=NAV,fg="#b6c2c4").pack(anchor="w",pady=(4,0))
         self.label(self.nav,"PROJECT : OMNI  v."+__version__,9,bg=NAV,fg="#b6c2c4").pack(side="bottom",anchor="w")
         self.label(self.nav,"제2의 인생",10,bg=NAV,fg="#efd6a6").pack(side="bottom",anchor="w",pady=6)
     def recolor(self):
@@ -196,7 +217,7 @@ class Omni(tk.Tk):
             self.label(c,icon+"  "+label,10,fg=MUTED).pack(anchor="w")
             self.label(c,str(value),21,True).pack(anchor="w")
             c.bind("<Button-1>",lambda e,p=target:self.show(p))
-    def list_detail(self,rows,labels,detail,action=None,action_title="",action_hint="",action_state=None,initial=0,media=False):
+    def list_detail(self,rows,labels,detail,action=None,action_title="",action_hint="",action_state=None,initial=0,media=False,manage=None):
         split=tk.Frame(self.content,bg=BG);split.pack(fill="both",expand=True)
         left=self.card(split,padx=8,pady=8);left.pack(side="left",fill="y",padx=(0,12));left.configure(width=275);left.pack_propagate(False)
         right=self.card(split,padx=19,pady=13);right.pack(side="left",fill="both",expand=True)
@@ -210,11 +231,19 @@ class Omni(tk.Tk):
         # Pack the action bar first; the expanding, scrollable text must never
         # consume the space reserved for learning/receipt controls.
         btn=None;buttons=[];selection=[None]
-        if action:
+        if action or manage:
             actions=tk.Frame(right,bg=PAPER);actions.pack(fill="x",pady=(0,10))
             def act():
                 if selection[0] is not None:action(rows[selection[0]])
-            btn=self.button(actions,action_title,act,True);btn.pack(side="right");btn.configure(state="disabled")
+            if action:
+                btn=self.button(actions,action_title,act,True);btn.pack(side="right");btn.configure(state="disabled")
+            if manage and rows:
+                def edit_selected():
+                    if selection[0] is not None:self.edit_record(manage,rows[selection[0]])
+                def delete_selected():
+                    if selection[0] is not None:self.remove_record(manage,rows[selection[0]])
+                self.button(actions,"삭제",delete_selected).pack(side="right",padx=(4,0))
+                self.button(actions,"수정",edit_selected,True).pack(side="right")
             if action_hint:self.label(actions,action_hint,10,fg=MUTED,wraplength=290,justify="left").pack(side="left",fill="x",expand=True)
         body=tk.Frame(right,bg=PAPER);body.pack(fill="both",expand=True)
         text=tk.Text(body,wrap="word",width=1,height=1,bg=PAPER,fg=INK,font=(FONT,12),padx=10,pady=9,bd=0,spacing1=3,spacing3=8,highlightthickness=0)
@@ -260,6 +289,9 @@ class Omni(tk.Tk):
                 self.insert_study_text(text,record["source"]+"\n","paragraph")
                 saved=self.store.source_record(record["id"])
                 if saved:text.insert("end",f"외부 자료 조회: {len(saved[2])}개 · {saved[0]} · {saved[1]}\n","meta")
+                if record["personal"]:
+                    text.insert("end","나의 생각 / 추가 기록\n","section")
+                    text.insert("end",record["personal"]+"\n","paragraph")
                 related=self.store_related(record)
                 if related:
                     text.insert("end","연결된 지식\n","section")
@@ -324,7 +356,7 @@ class Omni(tk.Tk):
         for i,part in enumerate(re.split(r"\*\*(.*?)\*\*",value)):
             text.insert("end",part,(tag,"emphasis") if i%2 else tag)
     def store_related(self,r):
-        return knowledge.related(r,self.store.rows("SELECT * FROM knowledge WHERE learned=1"),limit=5)
+        return knowledge.related(r,self.store.rows("SELECT * FROM knowledge WHERE learned=1 AND deleted=0"),limit=5)
     def open_knowledge(self,item_id):
         self.library_selected=item_id;self.show("library")
     def open_sources(self,r):
@@ -353,7 +385,7 @@ class Omni(tk.Tk):
         if not self.store.source_record(r["id"]):refresh()
         else:update()
     def fetch_sources(self,rows):
-        requests=[(r["id"],r["title"],knowledge.path(r)[2]) for r in rows if r["id"] not in self.source_pending]
+        requests=[(r["id"],r["title"],knowledge.path(r)[2]) for r in rows if r["id"] not in self.source_pending and self.store.rows("SELECT 1 FROM knowledge WHERE id=? AND title=? AND deleted=0",(r["id"],r["title"]))]
         if not requests:return
         self.source_pending.update(x[0] for x in requests)
         def worker():
@@ -402,8 +434,8 @@ class Omni(tk.Tk):
         self.button(row,"최신 연구 지식",lambda:self.start("latest",self.day)).pack(side="left",padx=3)
         self.button(row,"수동 가져오기",lambda:self.manual("daily" if not self.store.daily_count(self.day) else "extra",self.day)).pack(side="left",padx=3)
         self.generation_notice()
-        rows=self.store.rows("SELECT * FROM knowledge WHERE day=? ORDER BY daily DESC,id",(self.day,))
-        daily_done=sum(bool(r["learned"]) for r in rows if r["daily"])
+        rows=self.store.rows("SELECT * FROM knowledge WHERE day=? AND deleted=0 ORDER BY daily DESC,id",(self.day,))
+        daily_done=self.store.rows("SELECT COUNT(*) FROM knowledge WHERE day=? AND daily=1 AND learned=1",(self.day,))[0][0]
         initial=next((i for i,r in enumerate(rows) if not r["learned"]),0)
         self.list_detail(rows,[("✓ " if r["learned"] else "○ ")+r["title"] for r in rows],
                          self.knowledge_detail,self.learn,"학습 완료 (+10 EXP)",
@@ -414,7 +446,7 @@ class Omni(tk.Tk):
         self.store.learn(r["id"],self.day);self.status.set("백과사전 등록 완료 · 지식 우주에 새로운 별이 밝혀졌습니다. +10 EXP");self.show(self.page)
     def view_library(self):
         self.heading("백과사전","대분류 → 중분류 → 소분류 → 개별 지식")
-        rows=self.store.rows("SELECT * FROM knowledge WHERE learned=1 ORDER BY category,subcategory,title")
+        rows=self.store.rows("SELECT * FROM knowledge WHERE learned=1 AND deleted=0 ORDER BY category,subcategory,title")
         target=getattr(self,"library_selected",None)
         selected=next((r for r in rows if r["id"]==target),None)
         self.library_selected=None
@@ -447,11 +479,11 @@ class Omni(tk.Tk):
         def render():
             nonlocal target
             filtered=values();q=query.get().strip().casefold()
-            if q:filtered=[r for r in filtered if q in (r["title"]+" "+r["body"]).casefold()]
+            if q:filtered=[r for r in filtered if q in (r["title"]+" "+r["body"]+" "+r["personal"]).casefold()]
             for child in slot.winfo_children():child.destroy()
             prev=self.content;self.content=slot
             try:
-                self.list_detail(filtered,[knowledge.path(r)[1]+" · "+r["title"] for r in filtered],self.knowledge_detail,initial=next((i for i,r in enumerate(filtered) if r["id"]==target),0),media=True)
+                self.list_detail(filtered,[knowledge.path(r)[1]+" · "+r["title"] for r in filtered],self.knowledge_detail,initial=next((i for i,r in enumerate(filtered) if r["id"]==target),0),media=True,manage="knowledge")
             finally:self.content=prev
             target=None
         def reset():
@@ -462,7 +494,7 @@ class Omni(tk.Tk):
         self.heading("OMNI UNIVERSE","아직 밝혀지지 않은 은하를 탐험하세요. 행성을 선택하면 지식별 기록이 나타납니다.")
         frame=self.card(self.content,padx=5,pady=5);frame.pack(fill="both",expand=True)
         c=tk.Canvas(frame,bg="#111b31",highlightthickness=0);c.pack(fill="both",expand=True)
-        counts={r[0]:r[1] for r in self.store.rows("SELECT category,COUNT(*) FROM knowledge WHERE learned=1 GROUP BY category")}
+        counts={r[0]:r[1] for r in self.store.rows("SELECT category,COUNT(*) FROM knowledge WHERE learned=1 AND deleted=0 GROUP BY category")}
         c.bind("<Configure>",lambda e:galaxy(c,counts,self.category_detail))
         self.label(frame,f"발견한 별  {sum(counts.values())}개  ·  개척한 분야  {len(counts)} / {len(core.CATEGORIES)}",10,bold=True).pack(anchor="w",padx=10,pady=6)
     def category_detail(self,cat):
@@ -473,7 +505,7 @@ class Omni(tk.Tk):
         def library():
             self.library_category=cat;self.show("library")
         self.button(bar,"이 분야의 모든 지식",library,True).pack(side="right")
-        rows=self.store.rows("SELECT * FROM knowledge WHERE learned=1 AND category=? ORDER BY id DESC",(cat,))
+        rows=self.store.rows("SELECT * FROM knowledge WHERE learned=1 AND deleted=0 AND category=? ORDER BY id DESC",(cat,))
         if not rows:self.label(self.content,"아직 발견한 별이 없어요.",12,fg=MUTED).pack(pady=20);return
         self.label(self.content,f"최근 별 {min(10,len(rows))} / 전체 {len(rows)} · 별을 눌러 상세 보기",9,fg=MUTED).pack(anchor="w")
         canvas=tk.Canvas(self.content,bg="#111b31",highlightthickness=0);canvas.pack(fill="both",expand=True)
@@ -516,7 +548,7 @@ class Omni(tk.Tk):
         self.show("collection")
     def view_collection(self):
         self.heading("나의 소장품 전시장","현실의 수집품을 닮은 오리지널 픽셀 스프라이트 · 진열품을 클릭해 기록을 열어 보세요.")
-        rows=self.store.rows("SELECT * FROM gifts WHERE claimed=1 ORDER BY day DESC")
+        rows=self.store.rows("SELECT * FROM gifts WHERE claimed=1 AND deleted=0 ORDER BY day DESC")
         controls=tk.Frame(self.content,bg=BG);controls.pack(fill="x",pady=(0,8))
         self.label(controls,f"전시품 {len(rows)}개",11,True).pack(side="left")
         selected=tk.StringVar(value="전체")
@@ -541,6 +573,9 @@ class Omni(tk.Tk):
             for child in detail.winfo_children():child.destroy()
             self.label(detail,r["title"],14,True,wraplength=245,justify="left").pack(anchor="w")
             self.label(detail,r["category"]+" · "+r["day"],9,fg=MUTED).pack(anchor="w",pady=(4,8))
+            actions=tk.Frame(detail,bg=PAPER);actions.pack(fill="x",pady=(0,5))
+            self.button(actions,"수정",lambda:self.edit_record("gift",r),True).pack(side="left",fill="x",expand=True,padx=(0,3))
+            self.button(actions,"삭제",lambda:self.remove_record("gift",r)).pack(side="left",fill="x",expand=True)
             link=knowledge_art.links(r["title"])[1]
             self.button(detail,"실물 이미지 검색",lambda:webbrowser.open(link)).pack(fill="x",pady=(0,8))
             body=tk.Frame(detail,bg=PAPER);body.pack(fill="both",expand=True)
@@ -550,7 +585,7 @@ class Omni(tk.Tk):
             picture=collectible_art.illustration(r["title"],r["category"])
             txt._photo=ImageTk.PhotoImage(picture,master=txt)
             txt.image_create("end",image=txt._photo)
-            txt.insert("end","\n픽셀 표현 · 실제 제품 사진 아님\n\n"+r["body"]+"\n\n참고 자료 (AI 제안 · 미검증)\n"+r["source"])
+            txt.insert("end","\n픽셀 표현 · 실제 제품 사진 아님\n\n"+r["body"]+"\n\n참고 자료 (AI 제안 · 미검증)\n"+r["source"]+("\n\n나의 감상 / 추가 기록\n"+r["personal"] if r["personal"] else ""))
             txt.configure(state="disabled")
         def fill():
             for child in tray.winfo_children():child.destroy()
@@ -579,8 +614,46 @@ class Omni(tk.Tk):
             try:self.store.note(t.get("1.0","end"));self.show("notes")
             except ValueError as e:messagebox.showwarning("기록",str(e))
         self.button(self.content,"메모 저장 (+5 EXP)",save,True).pack(anchor="e",pady=8)
-        rows=self.store.rows("SELECT * FROM notes ORDER BY id DESC")
-        self.list_detail(rows,[r["created"][:16].replace("T"," ")+" · "+r["body"].replace("\n"," ")[:35] for r in rows],lambda r:r["created"]+"\n\n"+r["body"])
+        rows=self.store.rows("SELECT * FROM notes WHERE deleted=0 ORDER BY id DESC")
+        self.list_detail(rows,[r["created"][:16].replace("T"," ")+" · "+r["body"].replace("\n"," ")[:35] for r in rows],lambda r:r["created"]+"\n\n"+r["body"],manage="note")
+    def edit_record(self,kind,r):
+        win=tk.Toplevel(self);win.title("기록 수정");win.geometry("650x560");win.minsize(480,420);win.configure(bg=BG)
+        win.transient(self);win.grab_set()
+        bar=tk.Frame(win,bg=BG);bar.pack(side="bottom",fill="x",padx=16,pady=12)
+        fields=tk.Frame(win,bg=BG);fields.pack(fill="both",expand=True,padx=16,pady=12)
+        title=tk.StringVar(value=r["title"] if kind!="note" else "")
+        if kind!="note":
+            self.label(fields,"제목",11,True).pack(anchor="w")
+            ttk.Entry(fields,textvariable=title).pack(fill="x",pady=(2,8))
+        def area(label,value,height):
+            self.label(fields,label,11,True).pack(anchor="w")
+            frame=tk.Frame(fields,bg=PAPER);frame.pack(fill="both",expand=True,pady=(2,8))
+            t=tk.Text(frame,height=height,wrap="word",bg=PAPER,fg=INK,font=(FONT,11),padx=8,pady=6)
+            scroll=ttk.Scrollbar(frame,command=t.yview);scroll.pack(side="right",fill="y");t.configure(yscrollcommand=scroll.set)
+            t.pack(side="left",fill="both",expand=True);t.insert("1.0",value)
+            return t
+        body=area("메모 내용" if kind=="note" else "본문 수정",r["body"],8)
+        personal=area("나의 생각 / 감상 (선택)",r["personal"],4) if kind!="note" else None
+        def save():
+            try:
+                if kind=="note":ok=self.store.edit_note(r["id"],body.get("1.0","end-1c"))
+                else:
+                    if kind=="knowledge" and r["id"] in self.source_pending and title.get().strip()!=r["title"]:
+                        raise ValueError("출처 조회가 완료된 후 제목을 변경해 주세요.")
+                    ok=self.store.edit_record(kind,r["id"] if kind=="knowledge" else r["day"],title.get(),body.get("1.0","end-1c"),personal.get("1.0","end-1c"))
+                if not ok:raise ValueError("이미 삭제되었거나 변경할 수 없는 기록입니다.")
+            except ValueError as e:messagebox.showwarning("기록 수정",str(e),parent=win);return
+            if kind=="knowledge":self.library_selected=r["id"]
+            if kind=="gift":self.gift_selected_day=r["day"]
+            win.destroy();self.status.set("기록 수정 완료");self.show(self.page)
+        self.button(bar,"저장",save,True).pack(side="right")
+        self.button(bar,"취소",win.destroy).pack(side="right",padx=5)
+        body.focus_set()
+    def remove_record(self,kind,r):
+        name=r["title"] if kind!="note" else r["body"][:40]
+        if not messagebox.askyesno("기록 삭제",f"「{name}」 기록을 삭제할까요?\n목록에서 제거되며 이미 얻은 경험치는 유지됩니다."):return
+        if self.store.delete_record(kind,r["day"] if kind=="gift" else r["id"]):
+            self.status.set("기록 삭제 완료 · 기존 EXP 유지");self.show(self.page)
     def view_settings(self):
         self.heading("설정","유료 API Key 호출 없이 구독 또는 무료 로컬 AI를 사용합니다.")
         update_row=tk.Frame(self.content,bg=BG);update_row.pack(fill="x",pady=(0,6))

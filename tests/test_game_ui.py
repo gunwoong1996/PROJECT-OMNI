@@ -58,6 +58,22 @@ class GameUiTests(unittest.TestCase):
                 self.assertTrue(any(isinstance(v,ttk.Button) and v.cget("text")=="실물 이미지 검색" for v in descendants(w.content)))
                 self.assertEqual(w.store.stats()[:2],(1,1))
                 self.assertTrue(any(isinstance(v,tk.Label) and "테스트 선물" in v.cget("text") for v in descendants(w.content)))
+                # Editing controls remain visible and deletion updates the collection.
+                edit=next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="수정")
+                edit.invoke();w.update()
+                dialog=next(v for v in w.winfo_children() if isinstance(v,tk.Toplevel))
+                inputs=[v for v in descendants(dialog) if isinstance(v,tk.Text)]
+                inputs[-1].insert("end","개인 감상")
+                next(v for v in descendants(dialog) if isinstance(v,ttk.Button) and v.cget("text")=="저장").invoke();w.update()
+                self.assertEqual(w.store.rows("SELECT personal FROM gifts WHERE day=?",(w.day,))[0][0],"개인 감상")
+                # Drag encyclopedia to the first menu position.
+                labels=[v for v in w.nav.winfo_children() if isinstance(v,tk.Label)]
+                source=next(v for v in labels if "백과사전" in v.cget("text"))
+                dest=next(v for v in labels if "나의 방" in v.cget("text"))
+                source.event_generate("<Button-1>",x=5,y=5,rootx=source.winfo_rootx()+5,rooty=source.winfo_rooty()+5)
+                source.event_generate("<ButtonRelease-1>",x=5,y=5,rootx=dest.winfo_rootx()+5,rooty=dest.winfo_rooty()+5)
+                w.update()
+                self.assertEqual(w.store.nav_order([key for key,_,_ in app.NAV_ITEMS])[0],"library")
                 w.show("gift");w.update()
                 self.assertEqual(len(w.store.rows("SELECT * FROM gifts WHERE claimed=0 AND day=?",(w.day,))),0)
                 w.show("growth");w.update()
