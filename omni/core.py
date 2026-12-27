@@ -8,6 +8,7 @@ from pathlib import Path
 import os
 
 KST = timezone(timedelta(hours=9), "KST")
+GROWTH_KINDS=("mission","idea")
 CATEGORIES = ("자연과학", "역사·지리", "기술·공학", "인문·철학", "사회·경제", "문화·예술", "생활·건강", "수학·논리")
 GIFT_CATEGORIES = ("게임기", "트레이딩 카드", "전자기기", "시계", "화폐·우표", "골동품", "장난감·피규어", "자동차·기계", "예술·디자인", "기타 수집품")
 
@@ -42,6 +43,11 @@ class Store:
             day TEXT PRIMARY KEY REFERENCES days(day), title TEXT, norm TEXT UNIQUE,
             category TEXT, body TEXT, source TEXT, claimed INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, created TEXT NOT NULL, body TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS growth(
+            day TEXT NOT NULL REFERENCES days(day), kind TEXT NOT NULL CHECK(kind IN ('mission','idea')),
+            title TEXT NOT NULL, norm TEXT NOT NULL, body TEXT NOT NULL, action TEXT NOT NULL,
+            progress INTEGER NOT NULL DEFAULT 0 CHECK(progress BETWEEN 0 AND 2),
+            PRIMARY KEY(day,kind), UNIQUE(kind,norm));
         """)
     def get(self, key, default=""):
         row = self.db.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
@@ -70,7 +76,22 @@ class Store:
         return self.db.execute("SELECT COUNT(*) FROM knowledge WHERE day=? AND daily=1", (day,)).fetchone()[0]
     def titles(self):
         return [r[0] for r in self.rows("SELECT title FROM knowledge ORDER BY id DESC LIMIT 250")], [r[0] for r in self.rows("SELECT title FROM gifts WHERE title IS NOT NULL ORDER BY day DESC LIMIT 250")]
-    def save(self, day, items=(), gift=None, daily=True):
+    def growth_missing(self,day):
+        found={r[0] for r in self.rows("SELECT kind FROM growth WHERE day=?",(day,))}
+        return tuple(k for k in GROWTH_KINDS if k not in found)
+    def growth_titles(self):
+        return {k:[r[0] for r in self.rows("SELECT title FROM growth WHERE kind=? ORDER BY day DESC LIMIT 60",(k,))] for k in GROWTH_KINDS}
+    def growth_stats(self):
+        mission=self.rows("SELECT COUNT(*) FROM growth WHERE kind='mission' AND progress=1")[0][0]
+        idea=self.rows("SELECT COUNT(*) FROM growth WHERE kind='idea' AND progress=2")[0][0]
+        return mission,idea
+    def advance_growth(self,day,kind,expected):
+        target={"mission":1,"idea":2}.get(kind)
+        if target is None or expected not in range(target):return False
+        with self.db:
+            cur=self.db.execute("UPDATE growth SET progress=progress+1 WHERE day=? AND kind=? AND progress=?",(day,kind,expected))
+            return cur.rowcount==1
+    def save(self, day, items=(), gift=None, daily=True, growth=None):
         """All-or-nothing, exact normalized-title deduplication, max three daily cards."""
         if daily and items and (len(items) != 3 or self.daily_count(day)):
             raise ValueError("일일 지식은 날짜당 한 번, 3개만 생성할 수 있습니다.")
@@ -80,6 +101,9 @@ class Store:
             for item in items:
                 self.db.execute("INSERT INTO knowledge(day,title,norm,category,subcategory,body,source,daily) VALUES (?,?,?,?,?,?,?,?)",
                     (day,item["title"],normalized(item["title"]),item["category"],item["subcategory"],item["body"],item["source"],int(daily)))
+            for kind,item in (growth or {}).items():
+                if kind not in GROWTH_KINDS:raise ValueError("알 수 없는 성장 추천 종류")
+                self.db.execute("INSERT INTO growth(day,kind,title,norm,body,action) VALUES (?,?,?,?,?,?)",(day,kind,item["title"],normalized(item["title"]),item["body"],item["action"]))
             if gift:
                 cur = self.db.execute("UPDATE gifts SET title=?,norm=?,category=?,body=?,source=? WHERE day=? AND title IS NULL",
                     (gift["title"],normalized(gift["title"]),gift["category"],gift["body"],gift["source"],day))
@@ -100,7 +124,8 @@ class Store:
         k = self.db.execute("SELECT COUNT(*) FROM knowledge WHERE learned=1").fetchone()[0]
         g = self.db.execute("SELECT COUNT(*) FROM gifts WHERE claimed=1").fetchone()[0]
         n = self.db.execute("SELECT COUNT(*) FROM notes").fetchone()[0]
-        xp = k*10 + g*10 + n*5
+        m,i=self.growth_stats()
+        xp = k*10 + g*10 + n*5 + (m+i)*10
         return k,g,n,xp//100+1,xp%100
     def close(self):
         self.db.close()

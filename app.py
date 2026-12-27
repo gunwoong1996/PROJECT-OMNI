@@ -9,6 +9,8 @@ import webbrowser
 import os
 from omni import core, ai, chatgpt, local_ai, provider, updater, __version__
 from omni.art import room_image, galaxy
+from omni import knowledge_art, collectible_art
+from PIL import ImageTk
 
 FONT="Malgun Gothic"
 THEMES={
@@ -18,7 +20,7 @@ THEMES={
     "밤":("#20283c","#2b354a","#f2e9d7","#a2c5ac","#acb5c4","#364258","#455269","#151e2f"),
 }
 BG,PAPER,INK,ACC,MUTED,SOFT,LINE,NAV=THEMES["밤"]
-NAV_ITEMS=[("home","⌂","나의 방"),("learn","✦","오늘의 지식"),("library","▤","백과사전"),("map","✧","지식 우주"),("gift","◇","별빛 우편함"),("collection","▦","소장품 도감"),("notes","✎","생각 기록"),("settings","⚙","설정")]
+NAV_ITEMS=[("home","⌂","나의 방"),("growth","✦","두 세계의 성장"),("learn","✦","오늘의 지식"),("library","▤","백과사전"),("map","✧","지식 우주"),("gift","◇","별빛 우편함"),("collection","▦","소장품 전시장"),("notes","✎","생각 기록"),("settings","⚙","설정")]
 
 class Omni(tk.Tk):
     def __init__(self):
@@ -53,6 +55,9 @@ class Omni(tk.Tk):
         s.map("Accent.TButton",background=[("active",LINE)],foreground=[("active",INK)])
         s.configure("TEntry",padding=8,fieldbackground=PAPER,foreground=INK)
         s.configure("TCombobox",padding=6,fieldbackground=PAPER,foreground=INK,background=SOFT)
+        s.map("TCombobox",fieldbackground=[("readonly",PAPER)],foreground=[("readonly",INK)],selectbackground=[("readonly",PAPER)],selectforeground=[("readonly",INK)])
+        self.option_add("*TCombobox*Listbox.background",PAPER);self.option_add("*TCombobox*Listbox.foreground",INK)
+        self.option_add("*TCombobox*Listbox.selectBackground",SOFT);self.option_add("*TCombobox*Listbox.selectForeground",INK)
         s.configure("Treeview",background=PAPER,fieldbackground=PAPER,foreground=INK,rowheight=34,font=(FONT,10))
         s.configure("Treeview.Heading",font=(FONT,10,"bold"))
         s.configure("Horizontal.TProgressbar",background=ACC,troughcolor=SOFT,borderwidth=0,thickness=7)
@@ -111,13 +116,13 @@ class Omni(tk.Tk):
         if day_changed:
             self.store.sync(day)
         if changed:
-            if self.page in ("home","learn","gift","map"):
+            if self.page in ("home","growth","learn","gift","map"):
                 self.show(self.page)
             if day_changed:self.auto()
         self.after(500,self.tick)
     def auto(self):
         if self.busy or self.login_busy or self.update_busy or not (self.plan_enabled or self.local_enabled) or self.day in self.attempted:return
-        if not self.store.daily_count(self.day) or not self.store.rows("SELECT title FROM gifts WHERE day=? AND title IS NOT NULL",(self.day,)):
+        if not self.store.daily_count(self.day) or not self.store.rows("SELECT title FROM gifts WHERE day=? AND title IS NOT NULL",(self.day,)) or self.store.growth_missing(self.day):
             self.attempted.add(self.day); self.start("daily",self.day)
     def show(self,page):
         self.page=page;self.recolor()
@@ -155,12 +160,13 @@ class Omni(tk.Tk):
         if not (self.plan_enabled or self.local_enabled):
             self.button(right,"AI 연결 설정",lambda:self.show("settings")).pack(side="bottom",fill="x")
         metrics=tk.Frame(self.content,bg=BG);metrics.pack(fill="x",pady=(12,0))
-        for label,value,icon,target in [("발견한 지식",k,"✦","library"),("소장품",g,"◇","collection"),("생각 기록",n,"✎","notes")]:
-            c=self.card(metrics,padx=13,pady=8);c.pack(side="left",fill="x",expand=True,padx=(0,8) if target!="notes" else (0,0))
+        m,i=self.store.growth_stats()
+        for label,value,icon,target in [("발견한 지식",k,"✦","library"),("소장품",g,"◇","collection"),("생각 기록",n,"✎","notes"),("성장 완료",m+i,"✧","growth")]:
+            c=self.card(metrics,padx=13,pady=8);c.pack(side="left",fill="x",expand=True,padx=(0,8) if target!="growth" else (0,0))
             self.label(c,icon+"  "+label,10,fg=MUTED).pack(anchor="w")
             self.label(c,str(value),21,True).pack(anchor="w")
             c.bind("<Button-1>",lambda e,p=target:self.show(p))
-    def list_detail(self,rows,labels,detail,action=None,action_title="",action_hint="",action_state=None,initial=0):
+    def list_detail(self,rows,labels,detail,action=None,action_title="",action_hint="",action_state=None,initial=0,media=False):
         split=tk.Frame(self.content,bg=BG);split.pack(fill="both",expand=True)
         left=self.card(split,padx=8,pady=8);left.pack(side="left",fill="y",padx=(0,12));left.configure(width=275);left.pack_propagate(False)
         right=self.card(split,padx=19,pady=13);right.pack(side="left",fill="both",expand=True)
@@ -192,6 +198,22 @@ class Omni(tk.Tk):
             value=detail(rows[i]);parts=value.split("\n",1)
             text.configure(state="normal");text.delete("1.0","end")
             text.insert("end",parts[0]+"\n","title")
+            if media:
+                record=rows[i]
+                picture,motif=knowledge_art.illustration(record["title"],record["category"])
+                text._knowledge_photo=ImageTk.PhotoImage(picture,master=text)
+                text.image_create("end",image=text._knowledge_photo)
+                text.insert("end","\n"+motif+" · 주제/분야 픽셀 일러스트\n","meta")
+                video,visual=knowledge_art.links(record["title"])
+                text.insert("end","▶ 영상 자료 검색","video_link")
+                text.insert("end","     ")
+                text.insert("end","▧ 이미지·시각 자료 검색","visual_link")
+                text.insert("end","\n\n")
+                for tag,url in (("video_link",video),("visual_link",visual)):
+                    text.tag_configure(tag,foreground=ACC,underline=True)
+                    text.tag_bind(tag,"<Button-1>",lambda e,u=url:webbrowser.open(u))
+                    text.tag_bind(tag,"<Enter>",lambda e:text.configure(cursor="hand2"))
+                    text.tag_bind(tag,"<Leave>",lambda e:text.configure(cursor="xterm"))
             if len(parts)>1:text.insert("end",parts[1])
             text.configure(state="disabled");text.yview_moveto(0)
             if btn:
@@ -204,6 +226,35 @@ class Omni(tk.Tk):
         else:
             self.label(tray,"아직 발견한 기록이 없어요.",10,fg=MUTED,wraplength=215).pack(pady=16)
             text.configure(state="normal");text.insert("1.0","아직 비어 있는 페이지\n","title");text.insert("end","첫 지식과 선물이 도착하면 여기에 기록됩니다.");text.configure(state="disabled")
+    def view_growth(self):
+        self.heading("두 세계의 성장","현실에서 실천하고, 가상 세계를 발전시키는 하루 한 가지씩의 추천")
+        bar=tk.Frame(self.content,bg=BG);bar.pack(fill="x",pady=(0,9))
+        self.button(bar,"오늘의 성장 추천 준비",lambda:self.start("growth",self.day),True).pack(side="left")
+        self.button(bar,"수동 가져오기 (선택)",lambda:self.manual("growth",self.day)).pack(side="left",padx=8)
+        self.generation_notice()
+        m,i=self.store.growth_stats()
+        self.label(self.content,f"오늘의 추천 {2-len(self.store.growth_missing(self.day))}/2  ·  현실 완료 {m}개  ·  OMNI 구현 {i}개",11,True).pack(anchor="w",pady=(0,6))
+        rows=self.store.rows("SELECT * FROM growth WHERE day<=? ORDER BY day DESC, CASE kind WHEN 'mission' THEN 0 ELSE 1 END",(self.day,))
+        def state(r):
+            if r["kind"]=="mission":return ("실천 완료",False) if r["progress"] else ("현실 미션 완료 (+10 EXP)",True)
+            if r["progress"]==0:return ("아이디어 채택",True)
+            if r["progress"]==1:return ("실제 구현 완료 (+10 EXP)",True)
+            return ("구현 완료됨",False)
+        def detail(r):
+            kind="현실 세계 · 오늘의 미션" if r["kind"]=="mission" else "가상 세계 · OMNI 발전 아이디어"
+            status=("실천 완료" if r["progress"] else "실천 대기") if r["kind"]=="mission" else ("추천됨","채택됨","구현 완료")[r["progress"]]
+            next_label="실천 방법 및 완료 기준" if r["kind"]=="mission" else "첫 구현 단계"
+            return f"{r['title']}\n{kind}  ·  {r['day']}  ·  {status}\n\n{r['body']}\n\n{next_label}\n{r['action']}"
+        labels=[f"{r['day']} · {'현실' if r['kind']=='mission' else '가상'}\n{r['title']}" for r in rows]
+        initial=next((j for j,r in enumerate(rows) if r["day"]==self.day and not r["progress"]),0)
+        self.list_detail(rows,labels,detail,self.advance_growth,"성장 기록",action_hint="현실 실천·실제 구현 완료 시 +10 EXP",action_state=state,initial=initial)
+    def advance_growth(self,r):
+        if r["kind"]=="idea" and r["progress"]==1:
+            if not messagebox.askyesno("구현 완료 확인","이 기능을 실제로 구현했나요? 아이디어 채택만으로는 구현되지 않습니다."):return
+        if self.store.advance_growth(r["day"],r["kind"],r["progress"]):
+            self.status.set("OMNI 발전 아이디어 채택 · 구현 대기" if r["kind"]=="idea" and r["progress"]==0 else "두 세계의 성장 기록 완료 · +10 EXP")
+        self.show("growth")
+
     def knowledge_detail(self,r):
         return f"{r['title']}\n{r['category']} / {r['subcategory']}\n{r['day']}\n\n{r['body']}\n\n참고 자료 (AI 제안 · 미검증)\n{r['source']}"
     def view_learn(self):
@@ -220,13 +271,13 @@ class Omni(tk.Tk):
                          self.knowledge_detail,self.learn,"학습 완료 (+10 EXP)",
                          action_hint=f"오늘 학습 {daily_done}/3 완료 · 백과사전·지식 우주 등록",
                          action_state=lambda r:("학습 완료됨",False) if r["learned"] else ("학습 완료 (+10 EXP)",True),
-                         initial=initial)
+                         initial=initial,media=True)
     def learn(self,r):
         self.store.learn(r["id"]);self.status.set("백과사전 등록 완료 · 지식 우주에 새로운 별이 밝혀졌습니다. +10 EXP");self.show(self.page)
     def view_library(self):
         self.heading("백과사전","학습 완료한 지식 · 분야별 분류")
         rows=self.store.rows("SELECT * FROM knowledge WHERE learned=1 ORDER BY category,subcategory,title")
-        self.list_detail(rows,[f"{r['category']} · {r['title']}" for r in rows],self.knowledge_detail)
+        self.list_detail(rows,[f"{r['category']} · {r['title']}" for r in rows],self.knowledge_detail,media=True)
     def view_map(self):
         self.heading("OMNI UNIVERSE","아직 밝혀지지 않은 은하를 탐험하세요. 행성을 선택하면 지식별 기록이 나타납니다.")
         frame=self.card(self.content,padx=5,pady=5);frame.pack(fill="both",expand=True)
@@ -239,14 +290,14 @@ class Omni(tk.Tk):
         self.heading(cat)
         self.button(self.content,"← 지식 우주",lambda:self.show("map")).pack(anchor="w",pady=5)
         rows=self.store.rows("SELECT * FROM knowledge WHERE learned=1 AND category=? ORDER BY subcategory,title",(cat,))
-        self.list_detail(rows,[f"{r['subcategory']} · {r['title']}" for r in rows],self.knowledge_detail)
+        self.list_detail(rows,[f"{r['subcategory']} · {r['title']}" for r in rows],self.knowledge_detail,media=True)
     def view_gift(self):
         self.heading("별빛 우편함","매일 자정에 한 개씩 도착합니다. 미수령 선물은 사라지지 않습니다.")
         self.generation_notice()
         rows=self.store.rows("SELECT * FROM gifts WHERE claimed=0 AND day<=? ORDER BY day DESC",(self.day,))
         def detail(r):return f"{r['day']} 00:00 KST\n\n미스터리 선물\n\n{'선물이 준비되었습니다. 열어 보세요!' if r['title'] else '아직 생성 대기 중입니다. 자동 생성이 가능하면 준비되며, 선물을 열어 다시 시도할 수 있습니다.'}"
         self.list_detail(rows,[f"{r['day']} · {'도착' if r['title'] else '생성 대기'}" for r in rows],
-                         detail,self.open_gift,"선물 열기",action_hint="선물을 열면 소장품 도감에 등록됩니다.",
+                         detail,self.open_gift,"선물 열기",action_hint="선물을 열면 소장품 전시장에 등록됩니다.",
                          action_state=lambda r:("선물 열기 (+10 EXP)" if r["title"] else "선물 생성 / 다시 시도",True))
     def open_gift(self,r):
         if not r["title"]:
@@ -254,16 +305,68 @@ class Omni(tk.Tk):
             elif messagebox.askyesno("지난 선물","이 날짜의 선물을 생성할까요? 구독 또는 무료 로컬 AI를 사용합니다."):self.start("gift",r["day"])
             return
         self.store.claim(r["day"])
-        self.status.set("소장품 도감 등록 완료 · +10 EXP")
+        self.status.set("소장품 전시장 등록 완료 · +10 EXP")
         self.gift_selected_day=r["day"]
-        messagebox.showinfo("선물 수령 완료",f"{r['title']}\n{r['category']} · +10 EXP\n\n소장품 도감에 등록되었습니다.")
+        messagebox.showinfo("선물 수령 완료",f"{r['title']}\n{r['category']} · +10 EXP\n\n소장품 전시장에 등록되었습니다.")
         self.show("collection")
     def view_collection(self):
-        self.heading("소장품 도감","받은 실존 소장품의 디지털 기록")
+        self.heading("나의 소장품 전시장","현실의 수집품을 닮은 오리지널 픽셀 스프라이트 · 진열품을 클릭해 기록을 열어 보세요.")
         rows=self.store.rows("SELECT * FROM gifts WHERE claimed=1 ORDER BY day DESC")
-        selected=getattr(self,"gift_selected_day",None)
-        initial=next((i for i,r in enumerate(rows) if r["day"]==selected),0)
-        self.list_detail(rows,[f"{r['category']} · {r['title']}" for r in rows],lambda r:f"{r['title']}\n{r['category']} | 수령 기준일 {r['day']}\n\n{r['body']}\n\n참고 자료 (AI 제안 · 미검증)\n{r['source']}",initial=initial)
+        controls=tk.Frame(self.content,bg=BG);controls.pack(fill="x",pady=(0,8))
+        self.label(controls,f"전시품 {len(rows)}개",11,True).pack(side="left")
+        selected=tk.StringVar(value="전체")
+        ttk.Combobox(controls,textvariable=selected,values=("전체",)+core.GIFT_CATEGORIES,state="readonly",width=16).pack(side="right")
+        split=tk.Frame(self.content,bg=BG);split.pack(fill="both",expand=True)
+        detail=self.card(split,padx=10,pady=10);detail.pack(side="right",fill="y",padx=(8,0));detail.configure(width=290);detail.pack_propagate(False)
+        gallery=self.card(split,padx=6,pady=6);gallery.pack(side="left",fill="both",expand=True)
+        if not rows:
+            self.label(gallery,"아직 전시된 소장품이 없어요. 별빛 우편함에서 선물을 받아 보세요.",11,fg=MUTED,wraplength=310).pack(pady=20)
+            self.button(gallery,"우편함 열기",lambda:self.show("gift"),True).pack()
+            return
+        viewport=tk.Canvas(gallery,bg=PAPER,highlightthickness=0);viewport.pack(side="left",fill="both",expand=True)
+        scroll=ttk.Scrollbar(gallery,command=viewport.yview);scroll.pack(side="right",fill="y")
+        viewport.configure(yscrollcommand=scroll.set)
+        tray=tk.Frame(viewport,bg=PAPER);wid=viewport.create_window((0,0),window=tray,anchor="nw")
+        tray.bind("<Configure>",lambda e:viewport.configure(scrollregion=viewport.bbox("all")))
+        viewport.bind("<Configure>",lambda e:viewport.itemconfigure(wid,width=e.width))
+        def wheel(e):
+            viewport.yview_scroll(-1 if e.delta>0 else 1,"units")
+        viewport.bind("<MouseWheel>",wheel)
+        def display(r):
+            for child in detail.winfo_children():child.destroy()
+            self.label(detail,r["title"],14,True,wraplength=245,justify="left").pack(anchor="w")
+            self.label(detail,r["category"]+" · "+r["day"],9,fg=MUTED).pack(anchor="w",pady=(4,8))
+            link=knowledge_art.links(r["title"])[1]
+            self.button(detail,"실물 이미지 검색",lambda:webbrowser.open(link)).pack(fill="x",pady=(0,8))
+            body=tk.Frame(detail,bg=PAPER);body.pack(fill="both",expand=True)
+            txt=tk.Text(body,width=1,height=1,wrap="word",bg=PAPER,fg=INK,font=(FONT,11),bd=0,padx=4,pady=4)
+            sb=ttk.Scrollbar(body,command=txt.yview);sb.pack(side="right",fill="y");txt.configure(yscrollcommand=sb.set)
+            txt.pack(side="left",fill="both",expand=True)
+            picture=collectible_art.illustration(r["title"],r["category"])
+            txt._photo=ImageTk.PhotoImage(picture,master=txt)
+            txt.image_create("end",image=txt._photo)
+            txt.insert("end","\n픽셀 표현 · 실제 제품 사진 아님\n\n"+r["body"]+"\n\n참고 자료 (AI 제안 · 미검증)\n"+r["source"])
+            txt.configure(state="disabled")
+        def fill():
+            for child in tray.winfo_children():child.destroy()
+            subset=[r for r in rows if selected.get()=="전체" or r["category"]==selected.get()]
+            for col in range(2):tray.grid_columnconfigure(col,weight=1,uniform="shelf")
+            if not subset:self.label(tray,"이 분야의 전시품이 아직 없습니다.",10,fg=MUTED).grid(row=0,column=0,columnspan=2,pady=16)
+            for j,r in enumerate(subset):
+                case=self.card(tray,padx=4,pady=6);case.grid(row=j//2,column=j%2,sticky="nsew",padx=4,pady=5)
+                image=collectible_art.illustration(r["title"],r["category"],scale=1)
+                # A compact sprite fits even a 1000px minimum-size window.
+                picture=ImageTk.PhotoImage(image,master=case)
+                tile=tk.Label(case,image=picture,bg=PAPER,cursor="hand2");tile._photo=picture;tile.pack()
+                title=self.label(case,r["title"],11,True,wraplength=125,justify="center");title.pack(pady=(4,2))
+                meta=self.label(case,r["category"],9,fg=MUTED);meta.pack()
+                for widget in (case,tile,title,meta):
+                    widget.bind("<Button-1>",lambda e,r=r:display(r));widget.bind("<MouseWheel>",wheel)
+            viewport.yview_moveto(0)
+        selected.trace_add("write",lambda *_:fill())
+        fill()
+        chosen=getattr(self,"gift_selected_day",None)
+        display(next((r for r in rows if r["day"]==chosen),rows[0]))
     def view_notes(self):
         self.heading("생각 기록","나만의 이야기. 메모는 PC에만 저장됩니다.")
         t=tk.Text(self.content,height=5,wrap="word",bg=PAPER,fg=INK,font=(FONT,11),padx=10,pady=8,bd=0);t.pack(fill="x")
@@ -296,7 +399,7 @@ class Omni(tk.Tk):
         self.button(line,"로그아웃",self.logout).pack(side="left",padx=5)
         self.button(line,"다른 계정 추가",lambda:self.login({}),True).pack(side="left",padx=5)
         if self.profile.get("subject") and not self.plan_enabled and chatgpt.DIRECT in self.profile.get("scopes",[]):
-            self.button(self.content,"자동 생성 시작 · 지식 3개 + 선물",self.enable_auto,True).pack(anchor="w",pady=(4,0))
+            self.button(self.content,"자동 생성 시작 · 오늘의 콘텐츠",self.enable_auto,True).pack(anchor="w",pady=(4,0))
         allowed=tk.BooleanVar(value=self.plan_enabled)
         tk.Checkbutton(self.content,text="ChatGPT에서 추가 크레딧 사용을 끈 것을 확인했고, 구독 사용을 허용합니다.",
           variable=allowed,bg=BG,fg=INK,selectcolor=BG,activebackground=BG,activeforeground=INK,font=(FONT,10),anchor="w").pack(anchor="w",pady=6)
@@ -410,8 +513,12 @@ class Omni(tk.Tk):
     def spec(self,kind,day):
         count=3 if kind=="daily" and not self.store.daily_count(day) else 1 if kind=="extra" else 0
         gift=kind in ("daily","gift") and bool(self.store.rows("SELECT 1 FROM gifts WHERE day=? AND title IS NULL",(day,)))
-        if not count and not gift:return None
-        return ai.prepare(count,gift,self.store.titles(),day),count,gift
+        growth=self.store.growth_missing(day) if kind in ("daily","growth") else ()
+        if not count and not gift and not growth:return None
+        return ai.prepare(count,gift,self.store.titles(),day,growth,self.store.growth_titles() if growth else None),count,gift
+    def save_generation(self,day,kind,content):
+        items,gift,*extensions=content
+        self.store.save(day,items,gift,daily=kind!="extra",growth=extensions[0] if extensions else None)
     def manual(self,kind,day):
         if self.busy or self.login_busy:return
         prepared=self.spec(kind,day)
@@ -426,8 +533,8 @@ class Omni(tk.Tk):
         t=tk.Text(win,wrap="word",font=(FONT,10));t.pack(fill="both",expand=True,padx=12,pady=8)
         def commit():
             try:
-                items,obj=ai.manual_import(t.get("1.0","end"),spec,count,gift)
-                self.store.save(day,items,obj,daily=kind!="extra");win.destroy();self.status.set("수동 콘텐츠 등록 완료");self.show(self.page)
+                content=ai.manual_import(t.get("1.0","end"),spec,count,gift)
+                self.save_generation(day,kind,content);win.destroy();self.status.set("수동 콘텐츠 등록 완료");self.show(self.page)
             except (ValueError,sqlite3.IntegrityError,IndexError):messagebox.showwarning("가져오기","JSON 형식, 분류 또는 중복 제목을 확인하세요.",parent=win)
         self.button(win,"콘텐츠 등록",commit,True).pack(anchor="e",padx=12,pady=8)
     def start(self,kind,day):
@@ -505,14 +612,14 @@ class Omni(tk.Tk):
                 self.plan_paused=result.paused;self.store.set("plan_paused",str(int(result.paused)))
                 if result.content:
                     try:
-                        items,gift=result.content;self.store.save(day,items,gift,daily=kind!="extra")
+                        self.save_generation(day,kind,result.content)
                         self.status.set(f"{result.backend} · 새로운 콘텐츠가 도착했습니다. "+result.warning+(" · "+chatgpt.storage_error() if chatgpt.storage_error() else ""))
-                        if self.page in ("home","learn","gift"):self.show(self.page)
+                        if self.page in ("home","growth","learn","gift"):self.show(self.page)
                     except (sqlite3.IntegrityError,ValueError):result.error="중복 또는 잘못된 콘텐츠입니다. 다시 생성해 주세요."
                 if result.error:
                     self.generation_diagnostic=(result.warning+" "+result.error).strip()
                     self.status.set(self.generation_diagnostic)
-                    if self.page in ("learn","gift"):self.show(self.page)
+                    if self.page in ("growth","learn","gift"):self.show(self.page)
                     else:messagebox.showwarning("자동 생성 실패",self.generation_diagnostic)
                 if day!=self.day:self.auto()
         self.after(150,self.poll)

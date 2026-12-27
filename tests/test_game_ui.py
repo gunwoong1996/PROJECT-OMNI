@@ -22,7 +22,7 @@ class GameUiTests(unittest.TestCase):
                 w.geometry("1000x650+0+0");w.update()
                 items=[dict(title=f"지식 {i}",category=c,subcategory="학문",body="아주 긴 지식 설명\n"*100,source="참고 자료") for i,c in enumerate(core.CATEGORIES[:3])]
                 gift=dict(title="테스트 선물",category=core.GIFT_CATEGORIES[0],body="소장품 설명\n"*100,source="참고 자료")
-                w.store.save(w.day,items,gift)
+                w.store.save(w.day,items,gift,growth={"mission":{"title":"10분 서재 정리","body":"책상을 정리해 집중 환경을 만들자","action":"물건 다섯 개 제자리에 놓기"},"idea":{"title":"별자리 테마","body":"새 지도 장식","action":"별자리 화면 설계"}})
                 def button(label):
                     matches=[v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")==label]
                     self.assertEqual(len(matches),1,label);b=matches[0]
@@ -31,7 +31,10 @@ class GameUiTests(unittest.TestCase):
                     self.assertLess(b.winfo_rooty()+b.winfo_height(),w.winfo_rooty()+w.winfo_height(),label)
                     self.assertLess(b.winfo_rooty(),w.winfo_rooty()+350,label)
                     return b
-                w.show("learn");w.update();button("학습 완료 (+10 EXP)").invoke();w.update()
+                w.show("learn");w.update()
+                texts=[v for v in descendants(w.content) if isinstance(v,tk.Text)]
+                self.assertTrue(any(v.image_names() and "video_link" in v.tag_names() and "visual_link" in v.tag_names() for v in texts))
+                button("학습 완료 (+10 EXP)").invoke();w.update()
                 self.assertEqual(w.store.stats()[:2],(1,0))
                 w.show("library");w.update()
                 self.assertTrue(any(isinstance(v,tk.Label) and "지식 0" in v.cget("text") for v in descendants(w.content)))
@@ -42,10 +45,21 @@ class GameUiTests(unittest.TestCase):
                     button("선물 열기 (+10 EXP)").invoke()
                 w.update()
                 self.assertEqual(w.page,"collection")
+                self.assertTrue(any(isinstance(v,tk.Label) and v.cget("image") for v in descendants(w.content)))
+                self.assertTrue(any(isinstance(v,ttk.Button) and v.cget("text")=="실물 이미지 검색" for v in descendants(w.content)))
                 self.assertEqual(w.store.stats()[:2],(1,1))
                 self.assertTrue(any(isinstance(v,tk.Label) and "테스트 선물" in v.cget("text") for v in descendants(w.content)))
                 w.show("gift");w.update()
                 self.assertEqual(len(w.store.rows("SELECT * FROM gifts WHERE claimed=0 AND day=?",(w.day,))),0)
+                w.show("growth");w.update();button("현실 미션 완료 (+10 EXP)").invoke();w.update()
+                self.assertEqual(w.store.growth_stats(),(1,0))
+                button("아이디어 채택").invoke();w.update()
+                # Select the idea's row again; adoption does not mark implementation.
+                labels=[v for v in descendants(w.content) if isinstance(v,tk.Label) and "별자리 테마" in v.cget("text")]
+                labels[0].event_generate("<Button-1>");w.update()
+                with patch("app.messagebox.askyesno",return_value=True):
+                    button("실제 구현 완료 (+10 EXP)").invoke()
+                w.update();self.assertEqual(w.store.growth_stats(),(1,1))
             finally:
                 w.store.close();w.destroy()
 
