@@ -4,13 +4,34 @@ import math
 import random
 import sys
 import tkinter as tk
-from PIL import Image, ImageTk
+from PIL import Image, ImageTk, ImageEnhance
 from .core import CATEGORIES
 from .room import draw_room
 from .season_art import layer
+from functools import lru_cache
 
 BASE = Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent.parent)) / "assets"
 PHASES={"아침":(0,0),"낮":(1,0),"저녁":(0,1),"밤":(1,1)}
+DOG_POSITION=(448,402)
+
+@lru_cache(maxsize=4)
+def retriever(phase):
+    """Separate sprite; the authored room atlas is never modified."""
+    try:
+        with Image.open(BASE/"retriever.webp") as image:dog=image.convert("RGBA")
+    except (OSError,ValueError):return None
+    factor={"아침":1.0,"낮":1.03,"저녁":.84,"밤":.65}.get(phase,1)
+    return ImageEnhance.Brightness(dog).enhance(factor)
+
+def room_panel(atlas,phase,season="여름"):
+    ix,iy=PHASES.get(phase,(1,1));aw,ah=atlas.size
+    panel=atlas.crop((ix*aw//2,iy*ah//2,(ix+1)*aw//2,(iy+1)*ah//2)).convert("RGBA")
+    if season!="여름":panel.alpha_composite(layer(season,phase),(250,0))
+    dog=retriever(phase)
+    if dog is not None:
+        panel.alpha_composite(dog,DOG_POSITION)
+    return panel
+
 def room_image(canvas,phase,has_gift,callback,season="여름"):
     """Crop original authored atlas into a panel for display, never distort it."""
     source=BASE/"room_atlas.webp"
@@ -20,11 +41,7 @@ def room_image(canvas,phase,has_gift,callback,season="여름"):
         if not hasattr(canvas,"_omni_atlas"):
             with Image.open(source) as im:canvas._omni_atlas=im.convert("RGB")
         atlas=canvas._omni_atlas
-        ix,iy=PHASES.get(phase,(1,1));aw,ah=atlas.size
-        panel=atlas.crop((ix*aw//2,iy*ah//2,(ix+1)*aw//2,(iy+1)*ah//2))
-        if season != "여름":
-            panel=panel.convert("RGBA")
-            panel.alpha_composite(layer(season,phase),(250,0))
+        panel=room_panel(atlas,phase,season)
         w,h=max(1,canvas.winfo_width()),max(1,canvas.winfo_height())
         scale=min(w/panel.width,h/panel.height)
         size=(max(1,int(panel.width*scale)),max(1,int(panel.height*scale)))

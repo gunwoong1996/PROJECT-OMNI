@@ -13,13 +13,15 @@ from omni import core, ai, chatgpt, local_ai, provider, updater, __version__
 from omni.art import room_image, galaxy
 from omni import knowledge_art, collectible_art, weather, knowledge, sources
 from PIL import ImageTk
+from omni import ui_theme
 
 FONT="Malgun Gothic"
+DISPLAY_FONT="Segoe UI"
 THEMES={
-    "아침":("#f3eadc","#fff8ed","#44382e","#597c6c","#877365","#e7dace","#d3bd9f","#273a3c"),
-    "낮":("#f1ebdc","#fffbf4","#3f3b31","#557c68","#7c7666","#e4dfcd","#d8cbb2","#293d3b"),
-    "저녁":("#e9d9ca","#f8eadd","#4a3632","#996a5e","#8c6f65","#dfc6b7","#cdb09a","#3d333f"),
-    "밤":("#20283c","#2b354a","#f2e9d7","#a2c5ac","#acb5c4","#364258","#455269","#151e2f"),
+    "아침":("#F6F3ED","#FFFDF8","#242A33","#916126","#626C76","#EDE8DE","#DCD6CB","#192231"),
+    "낮":("#F3F4F6","#FFFFFF","#222B38","#896020","#5B6878","#E9EDF2","#D5DCE5","#172131"),
+    "저녁":("#ECE6DF","#FBF7F1","#302A2B","#93613F","#706465","#E9DFD5","#D6C8BA","#202435"),
+    "밤":("#10151F","#1B2332","#F1F3F5","#D4B483","#A9B5C7","#283347","#38465C","#141C29"),
 }
 BG,PAPER,INK,ACC,MUTED,SOFT,LINE,NAV=THEMES["밤"]
 NAV_ITEMS=[("home","⌂","나의 방"),("growth","✦","두 세계의 성장"),("learn","✦","오늘의 지식"),("library","▤","백과사전"),("map","✧","지식 우주"),("gift","◇","별빛 우편함"),("review","✉","망각 우체통"),("collection","▦","소장품 전시장"),("notes","✎","생각 기록"),("settings","⚙","설정")]
@@ -27,6 +29,8 @@ NAV_ITEMS=[("home","⌂","나의 방"),("growth","✦","두 세계의 성장"),(
 class Omni(tk.Tk):
     def __init__(self):
         super().__init__()
+        global FONT,DISPLAY_FONT
+        FONT,DISPLAY_FONT=ui_theme.fonts(self)
         self.title("PROJECT : OMNI — 제2의 인생")
         self.geometry(f"{min(1280,self.winfo_screenwidth()-45)}x{min(820,self.winfo_screenheight()-90)}")
         self.minsize(1000,650); self.configure(bg=BG)
@@ -52,39 +56,45 @@ class Omni(tk.Tk):
     def apply_palette(self):
         global BG,PAPER,INK,ACC,MUTED,SOFT,LINE,NAV
         BG,PAPER,INK,ACC,MUTED,SOFT,LINE,NAV=THEMES.get(self.phase,THEMES["밤"])
-        seasonal={"봄":("#ac7183","#e0a9b9"),"여름":("#557c68","#a2c5ac"),"가을":("#9a6a42","#dfb27e"),"겨울":("#547b99","#a5c9e3")}
+        seasonal={"봄":("#946044","#E2BB9C"),"여름":("#8C6529","#D9BC83"),"가을":("#9B6133","#E2B47C"),"겨울":("#896020","#D4B483")}
         ACC=seasonal.get(getattr(self,"season",weather.season(core.now().month)),seasonal["여름"])[self.phase=="밤"]
         self.configure(bg=BG)
     def styles(self):
         s=ttk.Style(self);s.theme_use("clam")
-        s.configure("TButton",font=(FONT,10,"bold"),padding=(15,9),background=SOFT,foreground=INK,borderwidth=0,focuscolor=LINE)
-        s.map("TButton",background=[("active",LINE),("disabled",SOFT)])
-        s.configure("Accent.TButton",background=ACC,foreground="#152c2b" if self.phase=="밤" else "#ffffff")
-        s.map("Accent.TButton",background=[("active",LINE)],foreground=[("active",INK)])
-        s.configure("TEntry",padding=8,fieldbackground=PAPER,foreground=INK)
+        s.configure(".",font=(FONT,10),background=PAPER,foreground=INK)
+        s.configure("TButton",font=(FONT,10,"bold"),padding=(12,7),background=SOFT,foreground=INK,borderwidth=0,focuscolor=LINE)
+        s.configure("Accent.TButton",font=(FONT,10,"bold"),padding=(12,7),background=ACC)
+        ui_theme.style_buttons(self,s,PAPER,INK,ACC,MUTED,SOFT,LINE,self.phase=="밤")
+        s.configure("TEntry",padding=8,fieldbackground=PAPER,foreground=INK,bordercolor=LINE,lightcolor=LINE,darkcolor=LINE,insertcolor=INK)
         s.configure("TCombobox",padding=6,fieldbackground=PAPER,foreground=INK,background=SOFT)
         s.map("TCombobox",fieldbackground=[("readonly",PAPER)],foreground=[("readonly",INK)],selectbackground=[("readonly",PAPER)],selectforeground=[("readonly",INK)])
+        self.option_add("*Text.insertBackground",INK);self.option_add("*Text.selectBackground",SOFT);self.option_add("*Text.selectForeground",INK)
         self.option_add("*TCombobox*Listbox.background",PAPER);self.option_add("*TCombobox*Listbox.foreground",INK)
         self.option_add("*TCombobox*Listbox.selectBackground",SOFT);self.option_add("*TCombobox*Listbox.selectForeground",INK)
         s.configure("Treeview",background=PAPER,fieldbackground=PAPER,foreground=INK,rowheight=34,font=(FONT,10))
         s.configure("Treeview.Heading",font=(FONT,10,"bold"))
-        s.configure("Horizontal.TProgressbar",background=ACC,troughcolor=SOFT,borderwidth=0,thickness=7)
+        s.configure("Horizontal.TProgressbar",background=ACC,troughcolor=SOFT,bordercolor=SOFT,lightcolor=ACC,darkcolor=ACC,borderwidth=0,thickness=8)
         s.configure("Vertical.TScrollbar",background=SOFT,troughcolor=PAPER,borderwidth=0,arrowsize=10)
     def label(self,parent,text="",size=11,bold=False,**kw):
         bg=kw.pop("bg",parent.cget("bg"))
-        return tk.Label(parent,text=text,bg=bg,fg=kw.pop("fg",INK),font=(FONT,size,"bold" if bold else "normal"),**kw)
+        return tk.Label(parent,text=text,bg=bg,fg=kw.pop("fg",INK),font=(kw.pop("family",FONT),size,"bold" if bold else "normal"),**kw)
     def button(self,parent,text,command,accent=False):
         return ttk.Button(parent,text=text,command=command,style="Accent.TButton" if accent else "TButton")
-    def card(self,parent,**kw):
-        return tk.Frame(parent,bg=PAPER,highlightbackground=LINE,highlightthickness=1,**kw)
+    def card(self,parent,rounded=False,**kw):
+        frame=tk.Frame(parent,bg=PAPER,highlightthickness=0,bd=0,**kw)
+        if rounded:
+            for image,(x,y,anchor) in zip(ui_theme.card_corner_images(self,parent.cget("bg"),PAPER),((0,0,"nw"),(1,0,"ne"),(0,1,"sw"),(1,1,"se"))):
+                corner=tk.Label(frame,image=image,bg=PAPER,bd=0,padx=0,pady=0,highlightthickness=0)
+                corner.place(relx=x,rely=y,anchor=anchor,bordermode="outside")
+        return frame
     def build(self):
         self.shell=tk.Frame(self,bg=BG);self.shell.pack(fill="both",expand=True)
-        self.nav=tk.Frame(self.shell,bg=NAV,width=205,padx=15,pady=12);self.nav.pack(side="left",fill="y");self.nav.pack_propagate(False)
+        self.nav=tk.Frame(self.shell,bg=NAV,width=210,padx=13,pady=14);self.nav.pack(side="left",fill="y");self.nav.pack_propagate(False)
         self.main=tk.Frame(self.shell,bg=BG);self.main.pack(side="left",fill="both",expand=True)
         self.header=tk.Frame(self.main,bg=BG,padx=25,pady=13);self.header.pack(fill="x")
-        self.header_title=self.label(self.header,"나의 방",16,True);self.header_title.pack(side="left")
+        self.header_title=self.label(self.header,"나의 방",13,True,fg=MUTED);self.header_title.pack(side="left")
         clockbox=tk.Frame(self.header,bg=BG);clockbox.pack(side="right")
-        self.label(clockbox,textvariable=self.time_label,size=17,bold=True).pack(anchor="e")
+        self.label(clockbox,textvariable=self.time_label,size=18,bold=True,family=DISPLAY_FONT).pack(anchor="e")
         self.label(clockbox,textvariable=self.date_label,size=9,fg=MUTED).pack(anchor="e")
         conditions=self.label(clockbox,textvariable=self.weather_label,size=9,fg=ACC,cursor="hand2")
         conditions.pack(anchor="e")
@@ -96,8 +106,8 @@ class Omni(tk.Tk):
     def refresh_nav(self):
         for child in self.nav.winfo_children():child.destroy()
         self.nav.configure(bg=NAV)
-        self.label(self.nav,"✦   OMNI",23,True,bg=NAV,fg="#efd6a6").pack(anchor="w",pady=(5,0))
-        self.label(self.nav,"작은 방, 무한한 우주",10,bg=NAV,fg="#c6c7c4").pack(anchor="w",pady=(3,12))
+        self.label(self.nav,"✦  OMNI",25,True,bg=NAV,fg="#D4B483",family=DISPLAY_FONT).pack(anchor="w",pady=(5,0))
+        self.label(self.nav,"작은 방, 무한한 우주",10,bg=NAV,fg="#A9B5C7").pack(anchor="w",pady=(3,16))
         items={page:(icon,title) for page,icon,title in NAV_ITEMS}
         order=self.store.nav_order(list(items))
         drag={"page":None,"y":0}
@@ -118,24 +128,25 @@ class Omni(tk.Tk):
         for page in order:
             icon,title=items[page]
             selected=self.page==page
-            color="#456257" if selected else NAV
-            b=tk.Label(self.nav,text=icon+"   "+title,bg=color,fg="#fff0d5" if selected else "#d0d9d5",
-                       font=(FONT,11,"bold" if selected else "normal"),anchor="w",padx=12,pady=5,cursor="hand2")
+            color="#2A3546" if selected else NAV
+            foreground="#E6C898" if selected else "#C8D1DF"
+            b=tk.Label(self.nav,text="  "+title,image=ui_theme.icon(self,page,foreground),compound="left",bg=color,fg=foreground,
+                       font=(FONT,11,"bold" if selected else "normal"),anchor="w",padx=10,pady=7,cursor="hand2")
             b.pack(fill="x",pady=2)
             widgets[page]=b
             b.bind("<Button-1>",lambda e,x=page:press(e,x))
             b.bind("<ButtonRelease-1>",lambda e,x=page:release(e,x))
-            b.bind("<Enter>",lambda e,b=b:b.configure(bg="#50655f"))
+            b.bind("<Enter>",lambda e,b=b:b.configure(bg="#263347"))
             b.bind("<Leave>",lambda e,b=b,c=color:b.configure(bg=c))
-        self.label(self.nav,"메뉴를 끌어 순서 변경",9,bg=NAV,fg="#b6c2c4").pack(anchor="w",pady=(4,0))
-        self.label(self.nav,"PROJECT : OMNI  v."+__version__,9,bg=NAV,fg="#b6c2c4").pack(side="bottom",anchor="w")
-        self.label(self.nav,"제2의 인생",10,bg=NAV,fg="#efd6a6").pack(side="bottom",anchor="w",pady=6)
+        self.label(self.nav,"메뉴를 끌어 순서 변경",9,bg=NAV,fg="#8E9BAD").pack(anchor="w",pady=(4,0))
+        self.label(self.nav,"PROJECT : OMNI  v."+__version__,9,bg=NAV,fg="#8E9BAD").pack(side="bottom",anchor="w")
+        self.label(self.nav,"제2의 인생",10,bg=NAV,fg="#D4B483").pack(side="bottom",anchor="w",pady=6)
     def recolor(self):
         self.apply_palette();self.styles()
         for w in (self.shell,self.main,self.header,self.content):w.configure(bg=BG)
         for w in self.header.winfo_children():
             w.configure(bg=BG)
-            if isinstance(w,tk.Label):w.configure(fg=INK)
+            if isinstance(w,tk.Label):w.configure(fg=MUTED)
             for child in w.winfo_children():child.configure(bg=BG,fg=ACC if child.cget("textvariable")==str(self.weather_label) else INK)
         self.footer.configure(bg=BG,fg=MUTED)
     def tick(self):
@@ -182,24 +193,26 @@ class Omni(tk.Tk):
         for child in self.content.winfo_children():child.destroy()
         getattr(self,"view_"+page)()
     def heading(self,title,subtitle=""):
-        self.label(self.content,title,22,True).pack(anchor="w",pady=(2,0))
+        self.label(self.content,title,24,True).pack(anchor="w",pady=(2,0))
         if subtitle:self.label(self.content,subtitle,10,fg=MUTED,wraplength=750,justify="left").pack(anchor="w",pady=(3,12))
     def view_home(self):
         k,g,n,lv,xp=self.store.stats()
         self.heading("나만의 작은 서재",f"{self.season} · {self.phase}의 작은 방 · 오늘의 발견을 시작해 보세요.")
         top=tk.Frame(self.content,bg=BG);top.pack(fill="both",expand=True)
-        scene=self.card(top);scene.pack(side="left",fill="both",expand=True,padx=(0,12))
-        art=tk.Canvas(scene,bg="#182431" if self.phase=="밤" else "#a88a70",highlightthickness=0,height=240)
-        art.pack(fill="both",expand=True,padx=5,pady=5)
+        scene=self.card(top,rounded=True);scene.pack(side="left",fill="both",expand=True,padx=(0,12))
+        art=tk.Canvas(scene,bg=SOFT,highlightthickness=0,height=240)
+        art.pack(fill="both",expand=True,padx=10,pady=(10,0))
         pending=self.store.rows("SELECT 1 FROM gifts WHERE claimed=0 AND day<=?",(self.day,))
         art.bind("<Configure>",lambda e:room_image(art,self.phase,bool(pending),self.show,self.season))
-        controls=tk.Frame(scene,bg=PAPER,padx=7,pady=7);controls.pack(fill="x")
-        for text,page in [("✦  책상","learn"),("✧  망원경","map"),("◇  선물","gift"),("✎  일기장","notes")]:
-            self.button(controls,text,lambda p=page:self.show(p)).pack(side="left",fill="x",expand=True,padx=2)
-        right=self.card(top,padx=15,pady=15);right.pack(side="right",fill="y");right.configure(width=240);right.pack_propagate(False)
-        self.label(right,"초보 탐구자",12,True).pack(anchor="w")
-        self.label(right,f"Lv. {lv:02}",29,True,fg=ACC).pack(anchor="w",pady=(2,0))
-        self.label(right,f"EXP  {xp} / 100",9,fg=MUTED).pack(anchor="w",pady=4)
+        controls=tk.Frame(scene,bg=PAPER,padx=8,pady=10);controls.pack(fill="x")
+        for text,page in [("책상","learn"),("망원경","map"),("선물","gift"),("일기장","notes")]:
+            button=self.button(controls," "+text,lambda p=page:self.show(p))
+            button.configure(image=ui_theme.icon(self,page,INK,16),compound="left")
+            button.pack(side="left",fill="x",expand=True,padx=3)
+        right=self.card(top,rounded=True,padx=18,pady=18);right.pack(side="right",fill="y");right.configure(width=240);right.pack_propagate(False)
+        self.label(right,"초보 탐구자",11,True,fg=MUTED).pack(anchor="w")
+        self.label(right,f"Lv. {lv:02}",33,True,fg=ACC,family=DISPLAY_FONT).pack(anchor="w",pady=(2,0))
+        self.label(right,f"EXP  {xp} / 100",10,fg=MUTED,family=DISPLAY_FONT).pack(anchor="w",pady=4)
         ttk.Progressbar(right,value=xp,maximum=100).pack(fill="x",pady=(0,17))
         completed=self.store.rows("SELECT COUNT(*) FROM knowledge WHERE day=? AND daily=1 AND learned=1",(self.day,))[0][0]
         self.label(right,"오늘의 발견",12,True).pack(anchor="w",pady=(0,5))
@@ -213,10 +226,11 @@ class Omni(tk.Tk):
         metrics=tk.Frame(self.content,bg=BG);metrics.pack(fill="x",pady=(12,0))
         m,i=self.store.growth_stats()
         for label,value,icon,target in [("발견한 지식",k,"✦","library"),("소장품",g,"◇","collection"),("생각 기록",n,"✎","notes"),("성장 완료",m+i,"✧","growth")]:
-            c=self.card(metrics,padx=13,pady=8);c.pack(side="left",fill="x",expand=True,padx=(0,8) if target!="growth" else (0,0))
-            self.label(c,icon+"  "+label,10,fg=MUTED).pack(anchor="w")
-            self.label(c,str(value),21,True).pack(anchor="w")
-            c.bind("<Button-1>",lambda e,p=target:self.show(p))
+            c=self.card(metrics,rounded=True,padx=13,pady=9);c.pack(side="left",fill="x",expand=True,padx=(0,8) if target!="growth" else (0,0))
+            self.label(c,"  "+label,10,fg=MUTED,image=ui_theme.icon(self,target,ACC,17),compound="left").pack(anchor="w")
+            self.label(c,str(value),24,True,family=DISPLAY_FONT).pack(anchor="w",pady=(3,0))
+            for widget in (c,*c.winfo_children()):
+                widget.bind("<Button-1>",lambda e,p=target:self.show(p));widget.configure(cursor="hand2")
     def list_detail(self,rows,labels,detail,action=None,action_title="",action_hint="",action_state=None,initial=0,media=False,manage=None):
         split=tk.Frame(self.content,bg=BG);split.pack(fill="both",expand=True)
         left=self.card(split,padx=8,pady=8);left.pack(side="left",fill="y",padx=(0,12));left.configure(width=275);left.pack_propagate(False)
@@ -808,7 +822,7 @@ class Omni(tk.Tk):
         def copy():
             self.clipboard_clear();self.clipboard_append(ai.manual_prompt(spec));webbrowser.open("https://chatgpt.com/")
         self.button(win,"프롬프트 복사 + ChatGPT 열기",copy,True).pack(anchor="w",padx=12,pady=8)
-        t=tk.Text(win,wrap="word",font=(FONT,10));t.pack(fill="both",expand=True,padx=12,pady=8)
+        t=tk.Text(win,wrap="word",font=(FONT,10),bg=PAPER,fg=INK,insertbackground=INK,bd=0,padx=10,pady=10);t.pack(fill="both",expand=True,padx=12,pady=8)
         def commit():
             try:
                 content=ai.manual_import(t.get("1.0","end"),spec,count,gift)

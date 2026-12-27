@@ -17,7 +17,9 @@ class GameUiTests(unittest.TestCase):
     def test_visible_actions_and_immediate_registration(self):
         with tempfile.TemporaryDirectory() as tmp,patch("omni.core.data_dir",return_value=Path(tmp)),patch("omni.chatgpt.load",return_value={}),patch("omni.chatgpt.storage_error",return_value=""),patch("omni.updater.check",return_value=None),patch("omni.weather.fetch",return_value=None):
             try:w=app.Omni()
-            except tk.TclError:self.skipTest("GUI display unavailable")
+            except tk.TclError as exc:
+                if "display" in str(exc).lower():self.skipTest("GUI display unavailable")
+                raise
             try:
                 w.geometry("1000x650+0+0");w.update()
                 from omni import weather
@@ -28,7 +30,21 @@ class GameUiTests(unittest.TestCase):
                 w.update_weather_label(stamp)
                 self.assertIn("겨울 · 서울 -3.2°C",w.weather_label.get())
                 w.show("home");w.update()
+                self.assertTrue(w._omni_button_skins)
+                self.assertTrue(w._omni_icons)
+                self.assertTrue(w._omni_card_corners)
+                for _,_,name in app.NAV_ITEMS:
+                    nav_label=next(v for v in w.nav.winfo_children() if isinstance(v,tk.Label) and name in v.cget("text"))
+                    self.assertTrue(nav_label.winfo_ismapped(),name)
+                    self.assertTrue(nav_label.cget("image"),name)
                 self.assertTrue(any(isinstance(v,tk.Canvas) and getattr(v,"_omni_photo",None) for v in descendants(w.content)))
+                # Exercise both native button layouts and palette changes.
+                original_phase=w.phase
+                for phase in ("낮","밤"):
+                    w.phase=phase;w.show("home");w.update_idletasks()
+                    self.assertTrue(any(isinstance(v,ttk.Button) and v.winfo_ismapped() for v in descendants(w.content)))
+                    self.assertTrue(any(isinstance(v,tk.Canvas) and getattr(v,"_omni_photo",None) for v in descendants(w.content)))
+                w.phase=original_phase;w.show("home");w.update()
                 items=[dict(title=f"지식 {i}",category=c,subcategory="학문",body=(f"아주 긴 지식 {i} 설명\n"*100),source="참고 자료") for i,c in enumerate(core.CATEGORIES[:3])]
                 gift=dict(title="테스트 선물",category=core.GIFT_CATEGORIES[0],body="소장품 설명\n"*100,source="참고 자료")
                 w.store.save(w.day,items,gift,growth={"mission":{"title":"10분 서재 정리","body":"책상을 정리해 집중 환경을 만들자","action":"물건 다섯 개 제자리에 놓기"},"idea":{"title":"별자리 테마","body":"새 지도 장식","action":"별자리 화면 설계"}})
