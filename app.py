@@ -35,7 +35,7 @@ class Omni(tk.Tk):
         self.host_id=self.store.get("chatgpt_host_id") or chatgpt.new_host()
         self.store.set("chatgpt_host_id",self.host_id)
         self.busy=False; self.results=queue.Queue(); self.attempted=set(); self.login_busy=False; self.update_busy=False; self.available_update=None
-        self.day=""; self.phase=core.phase(core.now().hour); self.page="home"; self.clock=tk.StringVar(); self.date_label=tk.StringVar(); self.time_label=tk.StringVar(); self.login_diagnostic=""; self.apply_palette()
+        self.day=""; self.phase=core.phase(core.now().hour); self.page="home"; self.clock=tk.StringVar(); self.date_label=tk.StringVar(); self.time_label=tk.StringVar(); self.login_diagnostic=""; self.generation_diagnostic=""; self.apply_palette()
         self.status=tk.StringVar(value="작은 방에서 시작하는 무한한 세계")
         self.styles(); self.build(); self.tick()
         self.after(150,self.poll)
@@ -204,7 +204,8 @@ class Omni(tk.Tk):
         row=tk.Frame(self.content,bg=BG);row.pack(fill="x",pady=(0,9))
         self.button(row,"오늘의 지식 준비 / 다시 시도",lambda:self.start("daily",self.day),True).pack(side="left")
         self.button(row,"+ 추가 지식",lambda:self.start("extra",self.day)).pack(side="left",padx=8)
-        self.button(row,"ChatGPT 수동 가져오기",lambda:self.manual("daily" if not self.store.daily_count(self.day) else "extra",self.day)).pack(side="left",padx=8)
+        self.button(row,"수동 가져오기 (선택)",lambda:self.manual("daily" if not self.store.daily_count(self.day) else "extra",self.day)).pack(side="left",padx=8)
+        self.generation_notice()
         rows=self.store.rows("SELECT * FROM knowledge WHERE day=? ORDER BY daily DESC,id",(self.day,))
         self.list_detail(rows,[("✓ " if r["learned"] else "○ ")+r["title"] for r in rows],self.knowledge_detail,self.learn,"학습 완료 (+10 EXP)")
     def learn(self,r):
@@ -228,8 +229,9 @@ class Omni(tk.Tk):
         self.list_detail(rows,[f"{r['subcategory']} · {r['title']}" for r in rows],self.knowledge_detail)
     def view_gift(self):
         self.heading("별빛 우편함","매일 자정에 한 개씩 도착합니다. 미수령 선물은 사라지지 않습니다.")
+        self.generation_notice()
         rows=self.store.rows("SELECT * FROM gifts WHERE claimed=0 AND day<=? ORDER BY day DESC",(self.day,))
-        def detail(r):return f"{r['day']} 00:00 KST\n\n미스터리 선물\n\n{'선물이 준비되었습니다. 열어 보세요!' if r['title'] else 'AI가 아직 내용물을 생성하지 않았습니다. 선물을 열면 생성합니다.'}"
+        def detail(r):return f"{r['day']} 00:00 KST\n\n미스터리 선물\n\n{'선물이 준비되었습니다. 열어 보세요!' if r['title'] else '아직 생성 대기 중입니다. 자동 생성이 가능하면 준비되며, 선물을 열어 다시 시도할 수 있습니다.'}"
         self.list_detail(rows,[f"{r['day']} · {'도착' if r['title'] else '생성 대기'}" for r in rows],detail,self.open_gift,"선물 열기")
     def open_gift(self,r):
         if not r["title"]:
@@ -258,7 +260,7 @@ class Omni(tk.Tk):
         if self.available_update:self.button(update_row,"새 버전 설치",self.install_update,True).pack(side="left",padx=5)
         self.label(self.content,"ChatGPT 구독 연결",13,True).pack(anchor="w")
         info="연결되지 않음"
-        if self.profile.get("subject"):info=self.profile.get("email","ChatGPT")+" · "+("구독 권한 승인" if chatgpt.DIRECT in self.profile.get("scopes",[]) else "구독 권한 없음")
+        if self.profile.get("subject"):info=self.profile.get("email","ChatGPT")+" · "+("구독 권한 승인 · 자동 생성 "+("사용 중" if self.plan_enabled else "꺼짐") if chatgpt.DIRECT in self.profile.get("scopes",[]) else "구독 권한 없음")
         self.label(self.content,info,10,fg=MUTED).pack(anchor="w",pady=4)
         if self.login_diagnostic:
             alert=self.card(self.content,padx=9,pady=8);alert.pack(fill="x",pady=(0,7))
@@ -272,10 +274,12 @@ class Omni(tk.Tk):
         self.button(line,"구독 사용량 관리",lambda:webbrowser.open(chatgpt.USAGE_URL)).pack(side="left",padx=5)
         self.button(line,"로그아웃",self.logout).pack(side="left",padx=5)
         self.button(line,"다른 계정 추가",lambda:self.login({}),True).pack(side="left",padx=5)
+        if self.profile.get("subject") and not self.plan_enabled and chatgpt.DIRECT in self.profile.get("scopes",[]):
+            self.button(self.content,"자동 생성 시작 · 지식 3개 + 선물",self.enable_auto,True).pack(anchor="w",pady=(4,0))
         allowed=tk.BooleanVar(value=self.plan_enabled)
         tk.Checkbutton(self.content,text="ChatGPT에서 추가 크레딧 사용을 끈 것을 확인했고, 구독 사용을 허용합니다.",
           variable=allowed,bg=BG,fg=INK,selectcolor=BG,activebackground=BG,activeforeground=INK,font=(FONT,10),anchor="w").pack(anchor="w",pady=6)
-        self.label(self.content,"확인하지 않으면 ChatGPT 구독 요청은 보내지 않습니다. 사용 한도 및 크레딧은 ChatGPT에서 관리됩니다.",10,fg=MUTED).pack(anchor="w")
+        self.label(self.content,"추가 크레딧을 꺼야 추가 요금 없이 구독 한도 내에서 자동으로 생성할 수 있습니다.",10,fg=MUTED).pack(anchor="w")
         if self.plan_paused:
             self.label(self.content,"구독 한도 도달로 호출 일시 중지됨",11,True,fg="#9a6549").pack(anchor="w")
             self.button(self.content,"사용량 확인 후 구독 재개",self.resume).pack(anchor="w",pady=4)
@@ -297,9 +301,29 @@ class Omni(tk.Tk):
             self.local_enabled=local.get();self.local_model=model.get()
             self.store.set("plan_enabled",str(int(self.plan_enabled)))
             self.store.set("local_enabled",str(int(self.local_enabled)));self.store.set("local_model",self.local_model)
-            self.attempted.discard(self.day);self.status.set("설정 저장 완료");self.auto()
+            self.attempted.discard(self.day);self.status.set("설정 저장 완료");self.show("settings");self.auto()
         self.button(self.content,"저장 및 오늘의 콘텐츠 준비",save,True).pack(anchor="w",pady=10)
         self.label(self.content,f"데이터 위치: {core.data_dir()}",10,fg=MUTED).pack(anchor="w")
+    def generation_notice(self):
+        if not self.generation_diagnostic:return
+        alert=self.card(self.content,padx=10,pady=8);alert.pack(fill="x",pady=(0,7))
+        self.label(alert,self.generation_diagnostic,10,wraplength=650,justify="left").pack(anchor="w")
+        row=tk.Frame(alert,bg=PAPER);row.pack(anchor="e")
+        self.button(row,"오류 복사",lambda:(self.clipboard_clear(),self.clipboard_append(self.generation_diagnostic))).pack(side="left")
+        self.button(row,"AI 설정",lambda:self.show("settings")).pack(side="left",padx=5)
+    def confirm_plan_usage(self):
+        if chatgpt.DIRECT not in self.profile.get("scopes",[]):
+            self.status.set("ChatGPT 구독 사용 권한이 없습니다. 설정에서 연결 권한을 확인하세요.")
+            return False
+        confirmed=messagebox.askyesno("자동 생성 활성화","ChatGPT 사용량 관리에서 OMNI의 추가 크레딧 사용을 껐나요?\n\n예: 구독 한도 안에서 매일 자동 생성 활성화\n아니요: 생성하지 않음 (설정에서 나중에 활성화)\n\nOMNI는 추가 크레딧 설정을 직접 확인할 수 없습니다.")
+        if not confirmed:return False
+        self.plan_enabled=True;self.store.set("plan_enabled","1")
+        self.attempted.discard(self.day)
+        return True
+    def enable_auto(self):
+        if self.busy or self.login_busy or self.update_busy:return
+        if self.confirm_plan_usage():
+            self.generation_diagnostic="";self.show("learn");self.auto()
     def open_time_settings(self):
         try:os.startfile("ms-settings:dateandtime")
         except (AttributeError,OSError):messagebox.showinfo("시간 동기화","Windows 설정 → 시간 및 언어 → 날짜 및 시간 → 지금 동기화를 실행하세요.")
@@ -390,8 +414,15 @@ class Omni(tk.Tk):
         prepared=self.spec(kind,day)
         if not prepared:self.status.set("이미 오늘의 콘텐츠가 준비되어 있습니다.");return
         if not (self.plan_enabled or self.local_enabled):
-            self.manual(kind,day);return
+            if chatgpt.DIRECT in self.profile.get("scopes",[]):
+                if not self.confirm_plan_usage():
+                    self.status.set("자동 생성은 아직 꺼져 있습니다. 설정에서 활성화하세요.");return
+            else:
+                self.show("settings");self.status.set("ChatGPT 구독 권한을 연결하거나 무료 로컬 AI를 설정하세요.");return
+        if self.plan_paused and not self.local_enabled:
+            self.show("settings");self.status.set("구독 한도 도달로 생성 중단 · 사용량 확인 후 재개하세요.");return
         spec,count,gift=prepared
+        self.generation_diagnostic=""
         self.busy=True;self.status.set("새로운 콘텐츠를 준비합니다 · 유료 API 키 사용 안 함")
         profile=dict(self.profile);enabled=self.plan_enabled;paused=self.plan_paused;model=self.model;local=self.local_model;local_enabled=self.local_enabled
         def worker():
@@ -413,12 +444,18 @@ class Omni(tk.Tk):
                 if messagebox.askyesno("연결 계정 확인",profile.get("email","ChatGPT")+"\n이 계정을 OMNI에서 사용할까요?"):
                     changed=self.profile.get("client_id")!=profile["client_id"]
                     self.profile=profile;saved=chatgpt.save(profile)
-                    self.plan_enabled=False;self.store.set("plan_enabled","0")
+                    self.plan_enabled=bool(not changed and self.plan_enabled and chatgpt.DIRECT in profile.get("scopes",[]))
+                    self.store.set("plan_enabled",str(int(self.plan_enabled)))
                     if changed:
                         self.plan_paused=False;self.store.set("plan_paused","0")
-                    self.status.set("ChatGPT 연결 완료. 구독 사용·크레딧 설정을 확인하세요." if saved else "연결 완료 · 자격 증명 저장 실패, 현재 실행 중에만 사용")
-                else:self.status.set("새 연결을 적용하지 않았습니다.")
-                self.login_busy=False;self.show("settings")
+                    if not self.plan_enabled and chatgpt.DIRECT in profile.get("scopes",[]):
+                        self.confirm_plan_usage()
+                    self.status.set("ChatGPT 연결 완료 · 자동 생성 "+("활성화" if self.plan_enabled else "대기") if saved else "연결 완료 · 자격 증명 저장 실패, 현재 실행 중에만 사용")
+                    self.login_busy=False;self.attempted.discard(self.day)
+                    self.show("learn" if self.plan_enabled else "settings");self.auto()
+                else:
+                    self.status.set("새 연결을 적용하지 않았습니다.")
+                    self.login_busy=False;self.show("settings")
             elif typ=="login_error":
                 self.login_busy=False;self.login_diagnostic=message[1];self.status.set("ChatGPT 연결 실패 · 설정에서 오류 세부 정보 확인");self.show("settings")
             elif typ=="logout":
@@ -449,9 +486,10 @@ class Omni(tk.Tk):
                         if self.page in ("home","learn","gift"):self.show(self.page)
                     except (sqlite3.IntegrityError,ValueError):result.error="중복 또는 잘못된 콘텐츠입니다. 다시 생성해 주세요."
                 if result.error:
-                    self.status.set(result.warning+" "+result.error)
-                    if messagebox.askyesno("콘텐츠 생성",result.warning+" "+result.error+"\n\nChatGPT 수동 가져오기를 이용할까요?"):
-                        self.manual(kind,day)
+                    self.generation_diagnostic=(result.warning+" "+result.error).strip()
+                    self.status.set(self.generation_diagnostic)
+                    if self.page in ("learn","gift"):self.show(self.page)
+                    else:messagebox.showwarning("자동 생성 실패",self.generation_diagnostic)
                 if day!=self.day:self.auto()
         self.after(150,self.poll)
     def close(self):

@@ -244,18 +244,31 @@ def signout(profile):
     save(profile)
     return confirmed
 
-def _error(code,status=0):
-    if code=="subscription_sharing_user_not_eligible":
-        return PlanUnavailable("ChatGPT 구독 사용 자격 없음")
-    if code=="subscription_sharing_usage_limit_exceeded" or status==429:
-        return PlanLimit("ChatGPT 구독 사용 한도 도달")
-    return AuthError(f"ChatGPT 요청 실패 ({status or code or '응답 오류'})")
+def _error(code,status=0,param="",request_id="",stage="ChatGPT 요청"):
+    code=safe_code(code);param=safe_code(param);request_id=safe_code(request_id)
+    suffix=" · ".join(x for x in (f"HTTP {status}" if status else "",code,f"필드 {param}" if param else "",f"요청 ID {request_id}" if request_id else "") if x)
+    detail=f" ({suffix})" if suffix else ""
+    if code=="subscription_sharing_user_not_eligible":return PlanUnavailable("ChatGPT 구독 사용 자격 없음"+detail)
+    if code=="subscription_sharing_usage_limit_exceeded" or status==429:return PlanLimit("ChatGPT 구독 사용 한도 도달"+detail)
+    if status==401:return AuthError(stage+" 권한 인증 실패"+detail+". 계정 및 구독 권한을 확인하세요.")
+    if status==403:return AuthError(stage+" 권한 또는 서비스 정책 제한"+detail+". ChatGPT 사용량과 연결 권한을 확인하세요.")
+    if status==503:return AuthError(stage+" 일시적 서비스 오류"+detail+". 잠시 후 다시 시도하세요.")
+    return AuthError(stage+" 실패"+detail)
+
+def http_error(exc,stage):
+    try:
+        raw=json.loads(exc.read(65536))
+        error=raw.get("error",{}) if isinstance(raw,dict) else {}
+        if not isinstance(error,dict):error={}
+    except Exception:error={}
+    request_id=exc.headers.get("x-request-id","") if exc.headers else ""
+    return _error(error.get("code",""),exc.code,error.get("param",""),request_id,stage)
 
 def models(token):
     try:
         with urlopen(Request(RESOURCE+"/models",headers={"Authorization":"Bearer "+token}),timeout=25) as r:result=json.load(r)
         return [x["slug"] for x in result.get("models",[]) if x.get("visibility")=="list" and x.get("slug")]
-    except HTTPError as e:raise _error("",e.code) from None
+    except HTTPError as e:raise http_error(e,"ChatGPT 모델 목록") from None
     except (OSError,ValueError):raise AuthError("ChatGPT 제공 모델을 확인할 수 없습니다.") from None
 
 def parse_stream(lines):
@@ -268,24 +281,27 @@ def parse_stream(lines):
         ev=json.loads(data);typ=ev.get("type","")
         if typ=="response.output_text.delta":chunks.append(ev.get("delta",""))
         elif typ in ("response.failed","response.incomplete","error"):
-            error=ev.get("response",{}).get("error") or ev.get("error") or ev
-            raise _error(error.get("code",""))
+            response=ev.get("response") or {}
+            error=response.get("error") or ev.get("error") or ev
+            raise _error(error.get("code",""),param=error.get("param",""),stage="ChatGPT 응답")
         elif typ=="response.completed":completed=True;break
     if not completed:raise AuthError("ChatGPT 응답이 완료되지 않았습니다.")
-    return json.loads("".join(chunks))
+    value="".join(chunks).strip()
+    if value.startswith("```") and value.endswith("```") and "\n" in value:
+        value=value.split("\n",1)[1].rsplit("```",1)[0].strip()
+    try:return json.loads(value)
+    except ValueError:raise AuthError("ChatGPT 응답이 JSON 형식이 아닙니다. 다시 생성해 주세요.") from None
 
 def generate(profile,model,prompt,schema):
     token=access(profile)
     allowed=models(token)
     if not allowed:raise AuthError("이 계정에서 사용할 수 있는 모델이 없습니다.")
     model=model if model in allowed else next((x for x in allowed if "instant" in x.lower()),allowed[0])
-    payload={"model":model,"input":[{"role":"user","content":prompt+"\n\nJSON 객체만 출력. 스키마: "+json.dumps(schema,ensure_ascii=False)}],
-       "store":False,"stream":True,"text":{"format":{"type":"json_schema","name":"omni_content","strict":True,"schema":schema}}}
+    # Keep the request to documented ChatGPT-plan fields, then locally validate JSON.
+    payload={"model":model,"input":[{"role":"user","content":prompt+"\n\n다른 설명 없이 JSON 객체만 출력하세요. 스키마: "+json.dumps(schema,ensure_ascii=False)}],
+       "store":False,"stream":True}
     req=Request(RESOURCE+"/responses",data=json.dumps(payload).encode(),headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"})
     try:
         with urlopen(req,timeout=120) as r:return parse_stream(r)
-    except HTTPError as e:
-        try:code=(json.loads(e.read()).get("error") or {}).get("code","")
-        except Exception:code=""
-        raise _error(code,e.code) from None
-    except (OSError,ValueError):raise AuthError("ChatGPT 응답을 완료하지 못했습니다.") from None
+    except HTTPError as e:raise http_error(e,"ChatGPT 콘텐츠 생성") from None
+    except (OSError,ValueError):raise AuthError("ChatGPT 응답을 완료하지 못했습니다. 네트워크를 확인하고 다시 시도하세요.") from None
