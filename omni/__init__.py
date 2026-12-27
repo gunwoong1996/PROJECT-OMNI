@@ -1,1 +1,1 @@
-"""PROJECT : OMNI v.1."""
+"""PROJECT : OMNI v.2."""

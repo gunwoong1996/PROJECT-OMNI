@@ -1,0 +1,190 @@
+"""Official Sign in with ChatGPT OAuth for a personal, local desktop app."""
+import base64
+import hashlib
+import hmac
+import json
+import secrets
+import time
+import uuid
+import webbrowser
+from http.server import HTTPServer, BaseHTTPRequestHandler
+from urllib.parse import urlencode, urlsplit, parse_qs
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+
+AUTH = "https://auth.openai.com"
+RESOURCE = "https://api.openai.com/v1"
+SCOPE = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
+DIRECT = "chatgpt.tokens.use.direct"
+USAGE_URL = "https://chatgpt.com/settings/usage"
+SERVICE = "PROJECT-OMNI"
+LOGIN_ACCOUNT = "chatgpt-oauth-profile"
+class AuthError(RuntimeError): pass
+class PlanLimit(AuthError): pass
+class PlanUnavailable(PlanLimit): pass
+
+def _form(url, data):
+    try:
+        with urlopen(Request(url, data=urlencode(data).encode(),headers={"Content-Type":"application/x-www-form-urlencoded"}),timeout=30) as r:
+            raw=r.read()
+            return json.loads(raw) if raw else {}
+    except HTTPError as e:
+        try:code=json.loads(e.read()).get("error","")
+        except Exception:code=""
+        if isinstance(code,dict):code=code.get("code","")
+        raise AuthError("ChatGPT 인증 오류 ("+str(e.code)+")", code) from None
+    except (OSError,ValueError):raise AuthError("ChatGPT 인증 서버에 연결할 수 없습니다.") from None
+
+def load():
+    try:
+        import keyring
+        value=keyring.get_password(SERVICE,LOGIN_ACCOUNT)
+        return json.loads(value) if value else {}
+    except Exception:return {}
+
+def save(profile):
+    try:
+        import keyring
+        keyring.set_password(SERVICE,LOGIN_ACCOUNT,json.dumps(profile))
+        return True
+    except Exception:return False
+
+def new_host():return "urn:uuid:"+str(uuid.uuid4())
+
+def login(host_id, previous=None, registration=None):
+    """Browser-managed authentication, exact loopback callback, PKCE and signed ID validation."""
+    previous=previous or {}
+    client=previous.get("client_id") or "dynamic_agent_client"
+    nonce=secrets.token_urlsafe(32);state=secrets.token_urlsafe(32)
+    verifier=secrets.token_urlsafe(64)
+    challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    result={}
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self,*args):pass
+        def do_GET(self):
+            parsed=urlsplit(self.path)
+            args=parse_qs(parsed.query)
+            if parsed.path!="/auth/callback" or not hmac.compare_digest(args.get("state",[""])[0],state):
+                self.send_error(400,"Invalid callback");return
+            result.update({k:v[0] for k,v in args.items()})
+            self.send_response(200);self.send_header("Content-Type","text/plain; charset=utf-8");self.send_header("Cache-Control","no-store");self.end_headers()
+            self.wfile.write("Return to PROJECT : OMNI to finish connecting.".encode())
+    with HTTPServer(("127.0.0.1",0),Handler) as server:
+        server.timeout=1
+        uri=f"http://127.0.0.1:{server.server_port}/auth/callback"
+        params=dict(client_id=client,ext_agent_host_id=host_id,response_type="code",redirect_uri=uri,
+                    scope=SCOPE,resource=RESOURCE,state=state,nonce=nonce,code_challenge_method="S256",code_challenge=challenge)
+        if client=="dynamic_agent_client":params["agent_name_hint"]="PROJECT : OMNI"
+        elif previous.get("id_token"):params["id_token_hint"]=previous["id_token"]
+        if client!="dynamic_agent_client" and DIRECT not in previous.get("scopes",[]):params["prompt"]="consent"
+        if not webbrowser.open(AUTH+"/api/accounts/authorize?"+urlencode(params)):
+            raise AuthError("시스템 브라우저를 열 수 없습니다.")
+        end=time.monotonic()+600
+        while not result and time.monotonic()<end:server.handle_request()
+    if not result:raise AuthError("로그인 시간이 만료되었습니다.")
+    if result.get("error"):raise AuthError("ChatGPT 로그인이 취소되었거나 권한이 거부되었습니다.")
+    returned=result.get("client_id")
+    if client=="dynamic_agent_client":
+        if not returned or returned==client:raise AuthError("클라이언트 등록이 완료되지 않았습니다.")
+        client=returned
+        if registration:registration(client)
+    elif returned and returned!=client:raise AuthError("클라이언트 ID 불일치")
+    if not result.get("code"):raise AuthError("인증 코드가 없습니다.")
+    tokens=_form(AUTH+"/api/accounts/oauth/token",dict(grant_type="authorization_code",client_id=client,
+        code=result["code"],code_verifier=verifier,redirect_uri=uri,resource=RESOURCE))
+    import jwt
+    try:
+        id_token=tokens["id_token"]
+        jwks=jwt.PyJWKClient(AUTH+"/.well-known/jwks.json",timeout=15)
+        signing_key=jwks.get_signing_key_from_jwt(id_token)
+        claims=jwt.decode(id_token,signing_key.key,algorithms=["RS256","ES256"],audience=client,issuer=AUTH,
+                          options={"require":["exp","iss","aud","sub","nonce"]})
+        if not hmac.compare_digest(str(claims["nonce"]),nonce):raise ValueError("nonce")
+        if previous.get("subject") and previous["subject"]!=claims["sub"]:raise ValueError("identity")
+    except Exception:raise AuthError("ChatGPT 계정의 서명 또는 신원을 확인할 수 없습니다.") from None
+    profile=dict(client_id=client,subject=claims["sub"],email=claims.get("email","ChatGPT"),
+        ext_agent_host_id=host_id,id_token=id_token,scopes=tokens.get("scope","").split(),
+        access_token=tokens.get("access_token",""),refresh_token=tokens.get("refresh_token",""),
+        expires_at=time.time()+int(tokens.get("expires_in",0)))
+    return profile
+
+def access(profile):
+    if DIRECT not in profile.get("scopes",[]):raise AuthError("ChatGPT 구독 사용 권한이 없습니다.")
+    if profile.get("access_token") and profile.get("expires_at",0)>time.time()+90:return profile["access_token"]
+    if not profile.get("refresh_token"):raise AuthError("ChatGPT에 다시 로그인해 주세요.")
+    try:
+        tokens=_form(AUTH+"/api/accounts/oauth/token",dict(grant_type="refresh_token",client_id=profile["client_id"],
+          refresh_token=profile["refresh_token"],resource=RESOURCE))
+    except AuthError as exc:
+        if len(exc.args)>1 and exc.args[1] in ("invalid_grant","invalid_refresh_token","token_expired","refresh_token_expired","refresh_token_invalidated","refresh_token_reused"):
+            for field in ("access_token","refresh_token","id_token"):profile.pop(field,None)
+            save(profile)
+            raise AuthError("ChatGPT 연결이 만료되었습니다. 다시 로그인해 주세요.") from None
+        raise
+    update=dict(profile)
+    update.update(access_token=tokens["access_token"],refresh_token=tokens.get("refresh_token",profile["refresh_token"]),
+                  expires_at=time.time()+int(tokens.get("expires_in",0)),scopes=tokens.get("scope"," ".join(profile["scopes"])).split())
+    if DIRECT not in update["scopes"]:raise AuthError("ChatGPT 구독 사용 권한이 해제되었습니다.")
+    save(update)
+    profile.update(update)
+    return profile["access_token"]
+
+def signout(profile):
+    confirmed=False
+    if profile.get("refresh_token"):
+        try:
+            with urlopen(AUTH+"/.well-known/openid-configuration",timeout=15) as r:cfg=json.load(r)
+            endpoint=cfg.get("revocation_endpoint","")
+            if urlsplit(endpoint).scheme=="https" and urlsplit(endpoint).netloc=="auth.openai.com":
+                _form(endpoint,dict(token=profile["refresh_token"],token_type_hint="refresh_token",client_id=profile["client_id"]))
+                confirmed=True
+        except Exception:pass
+    for k in ("access_token","refresh_token","id_token","expires_at","scopes"):profile.pop(k,None)
+    save(profile)
+    return confirmed
+
+def _error(code,status=0):
+    if code=="subscription_sharing_user_not_eligible":
+        return PlanUnavailable("ChatGPT 구독 사용 자격 없음")
+    if code=="subscription_sharing_usage_limit_exceeded" or status==429:
+        return PlanLimit("ChatGPT 구독 사용 한도 도달")
+    return AuthError(f"ChatGPT 요청 실패 ({status or code or '응답 오류'})")
+
+def models(token):
+    try:
+        with urlopen(Request(RESOURCE+"/models",headers={"Authorization":"Bearer "+token}),timeout=25) as r:result=json.load(r)
+        return [x["slug"] for x in result.get("models",[]) if x.get("visibility")=="list" and x.get("slug")]
+    except HTTPError as e:raise _error("",e.code) from None
+    except (OSError,ValueError):raise AuthError("ChatGPT 제공 모델을 확인할 수 없습니다.") from None
+
+def parse_stream(lines):
+    chunks=[];completed=False
+    for raw in lines:
+        line=raw.decode("utf-8") if isinstance(raw,bytes) else raw
+        if not line.startswith("data:"):continue
+        data=line[5:].strip()
+        if not data or data=="[DONE]":continue
+        ev=json.loads(data);typ=ev.get("type","")
+        if typ=="response.output_text.delta":chunks.append(ev.get("delta",""))
+        elif typ in ("response.failed","response.incomplete","error"):
+            error=ev.get("response",{}).get("error") or ev.get("error") or ev
+            raise _error(error.get("code",""))
+        elif typ=="response.completed":completed=True;break
+    if not completed:raise AuthError("ChatGPT 응답이 완료되지 않았습니다.")
+    return json.loads("".join(chunks))
+
+def generate(profile,model,prompt,schema):
+    token=access(profile)
+    allowed=models(token)
+    if not allowed:raise AuthError("이 계정에서 사용할 수 있는 모델이 없습니다.")
+    model=model if model in allowed else next((x for x in allowed if "instant" in x.lower()),allowed[0])
+    payload={"model":model,"input":[{"role":"user","content":prompt+"\n\nJSON 객체만 출력. 스키마: "+json.dumps(schema,ensure_ascii=False)}],
+       "store":False,"stream":True,"text":{"format":{"type":"json_schema","name":"omni_content","strict":True,"schema":schema}}}
+    req=Request(RESOURCE+"/responses",data=json.dumps(payload).encode(),headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"})
+    try:
+        with urlopen(req,timeout=120) as r:return parse_stream(r)
+    except HTTPError as e:
+        try:code=(json.loads(e.read()).get("error") or {}).get("code","")
+        except Exception:code=""
+        raise _error(code,e.code) from None
+    except (OSError,ValueError):raise AuthError("ChatGPT 응답을 완료하지 못했습니다.") from None

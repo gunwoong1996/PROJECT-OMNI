@@ -20,21 +20,36 @@ python app.py
 
 EXE가 필요하면 Windows에서 `build_windows.bat`를 더블클릭합니다. 성공하면 `dist/PROJECT-OMNI.exe`가 생성됩니다.
 
-### 처음 실행
-1. 설정에서 [OpenAI API Key](https://platform.openai.com/api-keys)를 입력합니다.
-2. 기본 모델은 `gpt-5-mini`이며 계정에 맞게 변경할 수 있습니다.
-3. 저장 후 오늘의 AI 콘텐츠가 자동으로 준비됩니다. API 결제와 ChatGPT 구독은 별도입니다.
+### 처음 실행 (추가 API 요금 방지)
+1. 설정에서 **Continue with ChatGPT**를 눌러 브라우저에서 기존 ChatGPT 계정을 연결합니다.
+2. [ChatGPT 사용량 관리](https://chatgpt.com/settings/usage)에서 앱의 추가 크레딧 사용을 끄고, OMNI의 확인란을 선택하여 저장합니다. OMNI에서 이 설정의 상태를 직접 검증할 수 없으므로 반드시 확인하세요.
+3. 무료 자동 대체를 원하면 [Ollama](https://ollama.com/download/windows)를 설치/실행하고 터미널에서 `ollama pull qwen2.5:3b`를 실행합니다. OMNI 설정에서 무료 로컬 AI 전환을 선택하고 저장합니다.
+4. 구독 한도 도달 또는 구독 해지/연결 실패 시 로컬 AI를 사용할 수 있습니다. 로컬 모델 설치가 필요하며 PC 사양에 따라 느릴 수 있습니다.
+5. 로컬 AI 없이도 **ChatGPT 수동 가져오기**에서 프롬프트를 복사해 웹 ChatGPT에 입력하고 JSON 응답을 붙여넣을 수 있습니다. 외부 앱에 대한 ChatGPT 무료 모델 자동 전환은 공식 지원되지 않습니다.
+
+v.2는 일반 유료 API 키를 사용하지 않습니다. ChatGPT 계정 및 사용량 관리는 공식 서비스에서 수행합니다.
 
 ---
 
 ## 🧭 현재 구현 기능
 
 <details open>
+<summary><b>🪴 v.2 — 구독 연동 및 무료 모드</b></summary>
+
+- 공식 Sign in with ChatGPT 인증, 구독 사용 권한 승인 및 계정 상태 표시
+- 구독 사용 한도 도달 시 호출 일시 중지, 로컬 Ollama 자동 전환
+- 무료 로컬 AI만 사용하거나 ChatGPT 웹 응답을 수동으로 가져오기
+- 기존 유료 API Key 호출 제거 (기존 게임 DB 유지)
+- 구독 중단 시에도 기록, 경험치, 시계, 기존 콘텐츠 그대로 유지
+
+</details>
+
+<details open>
 <summary><b>🌱 v.1 — 작은 방에서 시작</b></summary>
 
 - 실시간 한국 표준시(KST): 연월일·요일·시분초, 아침/낮/저녁/밤
 - 시간대에 따른 픽셀 스타일 방 배경 변화, 클릭 가능한 가구
-- OpenAI Responses API로 하루 3개 분야별 랜덤 지식과 추가 학습 생성
+- AI로 하루 3개 분야별 랜덤 지식과 추가 학습 생성
 - 자정 기준 랜덤 소장품 1개, 미수령 우편함, 수령 후 도감
 - 학습 백과사전 및 카테고리별 지식 우주
 - 메모 작성 및 열람
@@ -58,21 +73,23 @@ EXE가 필요하면 Windows에서 `build_windows.bat`를 더블클릭합니다. 
 
 ## 🧩 사용 기술
 - Python 3.12 / Tkinter (외부 UI 프레임워크 없이 Windows 실행)
-- SQLite / OpenAI Responses API (HTTPS + Structured Outputs)
+- SQLite / Sign in with ChatGPT OAuth (PKCE, OIDC) / Ollama 로컬 API
 - Windows Credential Manager (keyring)
 - PyInstaller / GitHub Actions
 
-## 🔐 API Key 발급 및 보안
-1. [OpenAI 플랫폼](https://platform.openai.com/api-keys)에서 키를 발급하고 결제/사용 한도를 설정합니다.
-2. OMNI의 설정에 키를 입력합니다. Windows 자격 증명 관리자에 저장하며, 실패하면 세션에서만 사용합니다. 환경변수 `OPENAI_API_KEY`도 지원합니다.
-3. API 키, 개인 기록, DB는 공개 GitHub로 전송하지 않습니다. AI 생성 시에는 중복 방지를 위한 최근 지식/소장품 제목과 분야만 전송하며 개인 메모는 전송하지 않습니다.
-4. 생성된 콘텐츠 재열람은 무료입니다. 새 콘텐츠 생성은 API 요금이 발생할 수 있습니다.
+## 🔐 로그인 및 보안
+- 구독 기반 요청에는 OAuth 토큰을 사용하며, 일반 유료 API 키를 읽거나 호출하지 않습니다.
+- 추가 크레딧을 사용하지 않으려면 ChatGPT에서 앱 크레딧 사용을 꺼야 합니다. OMNI는 그 설정을 읽거나 변경할 수 없습니다. 설정의 확인란이 꺼져 있으면 구독 호출을 하지 않습니다.
+- 구독 한도 도달 시 구독 요청을 중단합니다. 사용량 설정에서 직접 확인 후 재개할 수 있습니다.
+- Windows 자격 증명 관리자에 OAuth 토큰을 보관합니다. 계정 연결은 개인용 단일 등록을 기본으로 합니다.
+- AI 요청에는 최근 지식/소장품 제목과 분야만 포함되고, 개인 메모는 전송되지 않습니다.
+- 로컬 모델 요청은 127.0.0.1만 사용하며 클라우드 모델은 지원하지 않습니다.
 
-[OpenAI 공식 API 문서](https://developers.openai.com/api/docs/quickstart)
+[공식 Sign in with ChatGPT 문서](https://developers.openai.com/siwc/token-sharing-open-source) · [Ollama 문서](https://docs.ollama.com/)
 
 ## 🕰️ 날짜 및 지급 규칙
 - KST 자정에 날짜가 바뀌면 당일 지식/선물을 준비합니다. 앱이 종료되어 있거나 오프라인이면 다음 실행/재시도 시 반영합니다.
-- 미접속 날짜의 선물은 날짜별로 생성 대기 상태로 누적됩니다. 과거 선물은 개별 열기 시 생성합니다(비용 발생). 과거 미학습 날짜의 기본 지식은 자동 생성하지 않습니다.
+- 미접속 날짜의 선물은 날짜별로 생성 대기 상태로 누적됩니다. 과거 선물은 개별 열기 시 생성합니다. 과거 미학습 날짜의 기본 지식은 자동 생성하지 않습니다.
 - 정확히 같은 제목은 정규화한 뒤 SQLite에서 중복을 차단합니다. 뜻이 같은 다른 제목까지 완벽하게 막지는 못합니다.
 - AI가 제공한 설명과 참고 자료는 자동 검증하지 않으므로 오류 가능성이 있습니다. 선물은 가상의 디지털 기록이며 실제 물품 배송이 아닙니다.
 - 게임 데이터: Windows `%APPDATA%\PROJECT-OMNI\omni.sqlite3`. 앱을 종료한 후 이 파일을 복사하면 진행 데이터 백업이 가능합니다.
@@ -81,11 +98,26 @@ EXE가 필요하면 Windows에서 `build_windows.bat`를 더블클릭합니다. 
 ```bash
 python -m unittest discover -s tests -v
 ```
-실제 키 없이 가상 API 응답으로 데이터 처리 로직을 검사합니다. 실제 AI 응답 품질과 Windows GUI 동작은 별도 확인이 필요합니다.
+가상 API 응답으로 데이터 처리, 구독 한도 중단 및 무료 전환을 검사합니다. 실제 ChatGPT 인증 및 구독 사용, Ollama 생성, Windows GUI/EXE 동작은 별도 확인이 필요합니다.
 
 ---
 
 ## 📅 날짜별 업데이트 기록
+
+<details open>
+<summary><b>📅 2026.12.27 — v.1 → v.2</b></summary>
+
+#### ✨ 신규
+- **구독 연결**: 공식 OpenAI OAuth 및 기존 구독 사용 권한 확인
+- **무료 대체**: Ollama 로컬 AI 전환, ChatGPT 응답 수동 가져오기
+- **사용량 보호**: 한도 오류 시 구독 호출 중단, 수동 재개
+- **게임 데이터 유지**: 구독 해지 또는 네트워크 오류 시에도 기록과 레벨 유지
+
+#### 🔧 개선
+- 일반 유료 API 키 사용 경로 제거. ChatGPT 추가 크레딧은 사용자가 설정에서 꺼야 합니다.
+- 로컬/수동 응답 검증 및 무료 전환 테스트 추가
+
+</details>
 
 <details open>
 <summary><b>📅 2026.12.27 — v.1</b></summary>
