@@ -91,7 +91,7 @@ class Omni(tk.Tk):
         self.shell=tk.Frame(self,bg=BG);self.shell.pack(fill="both",expand=True)
         self.nav=tk.Frame(self.shell,bg=NAV,width=210,padx=13,pady=14);self.nav.pack(side="left",fill="y");self.nav.pack_propagate(False)
         self.main=tk.Frame(self.shell,bg=BG);self.main.pack(side="left",fill="both",expand=True)
-        self.header=tk.Frame(self.main,bg=BG,padx=25,pady=13);self.header.pack(fill="x")
+        self.header=tk.Frame(self.main,bg=BG,padx=25,pady=9);self.header.pack(fill="x")
         self.header_title=self.label(self.header,"나의 방",13,True,fg=MUTED);self.header_title.pack(side="left")
         clockbox=tk.Frame(self.header,bg=BG);clockbox.pack(side="right")
         self.label(clockbox,textvariable=self.time_label,size=18,bold=True,family=DISPLAY_FONT).pack(anchor="e")
@@ -193,8 +193,8 @@ class Omni(tk.Tk):
         for child in self.content.winfo_children():child.destroy()
         getattr(self,"view_"+page)()
     def heading(self,title,subtitle=""):
-        self.label(self.content,title,24,True).pack(anchor="w",pady=(2,0))
-        if subtitle:self.label(self.content,subtitle,10,fg=MUTED,wraplength=750,justify="left").pack(anchor="w",pady=(3,12))
+        self.label(self.content,title,23,True).pack(anchor="w",pady=(2,0))
+        if subtitle:self.label(self.content,subtitle,10,fg=MUTED,wraplength=750,justify="left").pack(anchor="w",pady=(3,8))
     def view_home(self):
         k,g,n,lv,xp=self.store.stats()
         self.heading("나만의 작은 서재",f"{self.season} · {self.phase}의 작은 방 · 오늘의 발견을 시작해 보세요.")
@@ -326,13 +326,13 @@ class Omni(tk.Tk):
             text.configure(state="normal");text.insert("1.0","아직 비어 있는 페이지\n","title");text.insert("end","첫 지식과 선물이 도착하면 여기에 기록됩니다.");text.configure(state="disabled")
     def view_growth(self):
         self.heading("두 세계의 성장","현실에서 실천하고, 가상 세계를 발전시키는 하루 한 가지씩의 추천")
-        bar=tk.Frame(self.content,bg=BG);bar.pack(fill="x",pady=(0,9))
+        bar=tk.Frame(self.content,bg=BG);bar.pack(fill="x",pady=(0,4))
         self.button(bar,"오늘의 성장 추천 준비",lambda:self.start("growth",self.day),True).pack(side="left")
         self.button(bar,"수동 가져오기 (선택)",lambda:self.manual("growth",self.day)).pack(side="left",padx=8)
         self.generation_notice()
         m,i=self.store.growth_stats()
         self.label(self.content,f"오늘의 추천 {2-len(self.store.growth_missing(self.day))}/2  ·  현실 완료 {m}개  ·  OMNI 구현 {i}개",11,True).pack(anchor="w",pady=(0,6))
-        tabs=tk.Frame(self.content,bg=BG);tabs.pack(fill="x",pady=(0,10))
+        tabs=tk.Frame(self.content,bg=BG);tabs.pack(fill="x",pady=(0,5))
         for kind,name in (("mission","현실 세계 · 오늘의 미션"),("idea","가상 세계 · 발전 아이디어")):
             self.button(tabs,name,lambda k=kind:self.select_growth(k),getattr(self,"growth_kind","mission")==kind).pack(side="left",fill="x",expand=True,padx=3)
         current=getattr(self,"growth_kind","mission")

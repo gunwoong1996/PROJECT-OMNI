@@ -32,7 +32,7 @@ def style_buttons(root,style,paper,ink,accent,muted,soft,line,night):
             colors=[normal,mix(normal,ink,.10),mix(normal,ink,.19),mix(paper,soft,.6),normal]
             pics=[ImageTk.PhotoImage(rounded_image(c,8,line if j==4 else None),master=root) for j,c in enumerate(colors)]
             refs.extend(pics)
-            style.element_create(element,"image",pics[0],("disabled",pics[3]),("pressed",pics[2]),("active",pics[1]),("focus",pics[4]),border=10,sticky="nswe")
+            style.element_create(element,"image",pics[0],("disabled",pics[3]),("pressed",pics[2]),("active",pics[1]),("focus",pics[4]),border=10,padding=(3,2),sticky="nswe")
             names.append(element)
         cache[key]=(names,refs)
         root._omni_button_skins=cache
