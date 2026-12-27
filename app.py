@@ -13,7 +13,7 @@ from omni import core, ai, chatgpt, local_ai, provider, updater, __version__
 from omni.art import room_image, galaxy
 from omni import knowledge_art, collectible_art, weather, knowledge, sources
 from PIL import ImageTk
-from omni import ui_theme
+from omni import ui_theme, cloud_state
 
 FONT="Malgun Gothic"
 DISPLAY_FONT="Segoe UI"
@@ -210,7 +210,7 @@ class Omni(tk.Tk):
             button.configure(image=ui_theme.icon(self,page,INK,16),compound="left")
             button.pack(side="left",fill="x",expand=True,padx=3)
         right=self.card(top,rounded=True,padx=18,pady=18);right.pack(side="right",fill="y");right.configure(width=240);right.pack_propagate(False)
-        self.label(right,"초보 탐구자",11,True,fg=MUTED).pack(anchor="w")
+        self.label(right,self.store.get("nickname","초보 탐구자"),11,True,fg=MUTED,wraplength=198,justify="left").pack(anchor="w")
         self.label(right,f"Lv. {lv:02}",33,True,fg=ACC,family=DISPLAY_FONT).pack(anchor="w",pady=(2,0))
         self.label(right,f"EXP  {xp} / 100",10,fg=MUTED,family=DISPLAY_FONT).pack(anchor="w",pady=4)
         ttk.Progressbar(right,value=xp,maximum=100).pack(fill="x",pady=(0,17))
@@ -674,6 +674,8 @@ class Omni(tk.Tk):
         self.label(update_row,"현재 v."+__version__,10,fg=MUTED).pack(side="left",padx=(0,8))
         self.button(update_row,"업데이트 확인",self.check_update).pack(side="left")
         if self.available_update:self.button(update_row,"새 버전 설치",self.install_update,True).pack(side="left",padx=5)
+        self.button(update_row,"닉네임 설정",self.edit_nickname).pack(side="right")
+
         self.label(self.content,"ChatGPT 구독 연결",13,True).pack(anchor="w")
         info="연결되지 않음"
         if self.profile.get("subject"):info=self.profile.get("email","ChatGPT")+" · "+("구독 권한 승인 · 자동 생성 "+("사용 중" if self.plan_enabled else "꺼짐") if chatgpt.DIRECT in self.profile.get("scopes",[]) else "구독 권한 없음")
@@ -720,6 +722,19 @@ class Omni(tk.Tk):
             self.attempted.discard(self.day);self.status.set("설정 저장 완료");self.show("settings");self.auto()
         self.button(self.content,"저장 및 오늘의 콘텐츠 준비",save,True).pack(anchor="w",pady=10)
         self.label(self.content,f"데이터 위치: {core.data_dir()}",10,fg=MUTED).pack(anchor="w")
+    def edit_nickname(self):
+        if self.busy or self.login_busy or self.update_busy:return
+        win=tk.Toplevel(self);win.title("OMNI 닉네임");win.configure(bg=BG)
+        win.transient(self);win.grab_set();win.geometry("390x175")
+        self.label(win,"닉네임 (1~24자)",13,True).pack(anchor="w",padx=16,pady=(12,6))
+        name=tk.StringVar(value=self.store.get("nickname","초보 탐구자"))
+        entry=ttk.Entry(win,textvariable=name);entry.pack(fill="x",padx=16);entry.focus_set()
+        def save():
+            try:value=cloud_state.nickname(name.get())
+            except ValueError as err:messagebox.showwarning("닉네임",str(err),parent=win);return
+            self.store.set("nickname",value);win.destroy();self.status.set("닉네임 저장 완료");self.show(self.page)
+        self.button(win,"저장",save,True).pack(anchor="e",padx=16,pady=12)
+        entry.bind("<Return>",lambda e:save())
     def generation_notice(self):
         if not self.generation_diagnostic:return
         alert=self.card(self.content,padx=10,pady=8);alert.pack(fill="x",pady=(0,7))

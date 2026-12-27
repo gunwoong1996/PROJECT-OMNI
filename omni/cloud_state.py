@@ -1,0 +1,74 @@
+"""Versioned, allowlisted game-state transport. AI credentials never leave the PC."""
+import json
+import hashlib
+import sqlite3
+from pathlib import Path
+from .core import Store
+
+SCHEMA=1
+TABLES=("days","knowledge","learned_dates","review_letters","knowledge_sources","gifts","notes","growth")
+SHARED_SETTINGS=("start_day","nav_order","nickname")
+MAX_BYTES=12*1024*1024
+
+def nickname(value):
+    value=str(value).strip()
+    if not 1<=len(value)<=24 or any(ord(c)<32 or ord(c)==127 for c in value):
+        raise ValueError("닉네임은 1~24자이며 제어 문자를 사용할 수 없습니다.")
+    return value
+
+def snapshot(store):
+    db=store.db
+    tables={}
+    for table in TABLES:
+        # Every table has a stable primary key; ordering is deterministic.
+        keys=[row["name"] for row in sorted(db.execute(f"PRAGMA table_info({table})"),key=lambda r:r["pk"]) if row["pk"]]
+        tables[table]=[dict(r) for r in db.execute(f"SELECT * FROM {table} ORDER BY "+",".join(keys))]
+    settings={key:store.get(key) for key in SHARED_SETTINGS if store.get(key)}
+    return {"schema":SCHEMA,"settings":settings,"tables":tables}
+
+def encoded(data):
+    raw=json.dumps(data,ensure_ascii=False,sort_keys=True,separators=(",",":"),allow_nan=False).encode("utf-8")
+    if len(raw)>MAX_BYTES:raise ValueError("클라우드 저장 용량 제한을 초과했습니다. 로컬 기록은 유지됩니다.")
+    return raw
+
+def digest(data):
+    return hashlib.sha256(encoded(data)).hexdigest()
+
+def restore(store,data):
+    """Apply atomically to the selected account DB only. Reject unknown schemas/columns."""
+    if not isinstance(data,dict) or data.get("schema")!=SCHEMA:
+        raise ValueError("지원하지 않는 클라우드 데이터 버전입니다.")
+    encoded(data)
+    tables=data.get("tables");settings=data.get("settings")
+    if not isinstance(tables,dict) or set(tables)!=set(TABLES) or not isinstance(settings,dict) or set(settings)-set(SHARED_SETTINGS):
+        raise ValueError("클라우드 데이터 구조가 올바르지 않습니다.")
+    if any(not isinstance(v,str) for v in settings.values()):
+        raise ValueError("클라우드 설정 형식이 올바르지 않습니다.")
+    if "nickname" in settings:nickname(settings["nickname"])
+    db=store.db
+    with db:
+        for table in reversed(TABLES):db.execute(f"DELETE FROM {table}")
+        for table in TABLES:
+            columns=[row["name"] for row in db.execute(f"PRAGMA table_info({table})")]
+            entries=tables[table]
+            if not isinstance(entries,list):raise ValueError("클라우드 테이블 형식이 올바르지 않습니다.")
+            for row in entries:
+                if not isinstance(row,dict) or set(row)!=set(columns):raise ValueError("클라우드 행 형식이 올바르지 않습니다.")
+                db.execute(f"INSERT INTO {table} ({','.join(columns)}) VALUES ({','.join('?' for _ in columns)})",tuple(row[c] for c in columns))
+        for key in SHARED_SETTINGS:db.execute("DELETE FROM settings WHERE key=?",(key,))
+        db.executemany("INSERT INTO settings(key,value) VALUES (?,?)",settings.items())
+        if db.execute("PRAGMA foreign_key_check").fetchone():raise ValueError("클라우드 데이터 참조 오류")
+
+def account_db(root,project,user):
+    """Disk separation prevents logging into another account from exposing records."""
+    ident=hashlib.sha256((project+"\n"+user).encode("utf-8")).hexdigest()
+    directory=Path(root)/"accounts";directory.mkdir(parents=True,exist_ok=True)
+    return directory/(ident+".sqlite3")
+
+def backup(store,path):
+    """SQLite online backup, not copying a possibly open DB file."""
+    path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
+    # Avoid overwriting the only prior backup.
+    if path.exists():raise FileExistsError(path)
+    with sqlite3.connect(path) as target:store.db.backup(target)
+    return path
