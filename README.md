@@ -105,25 +105,30 @@ python -m unittest discover -s tests -v
 ## 📅 날짜별 업데이트 기록
 
 <details open>
-<summary><b>📅 2026.12.27 — v.1 → v.2</b></summary>
+<summary><b>📅 2026.12.27</b> — v.1 → v.2</summary>
+
+<details open>
+<summary><b>✨ v.2 — ChatGPT 구독 연동 · 무료 AI 전환</b></summary>
 
 #### ✨ 신규
-- **구독 연결**: 공식 OpenAI OAuth 및 기존 구독 사용 권한 확인
-- **무료 대체**: Ollama 로컬 AI 전환, ChatGPT 응답 수동 가져오기
-- **사용량 보호**: 한도 오류 시 구독 호출 중단, 수동 재개
-- **게임 데이터 유지**: 구독 해지 또는 네트워크 오류 시에도 기록과 레벨 유지
+- **🔑 ChatGPT 계정 연동**: 공식 OAuth 로그인 및 구독 사용 권한 확인.
+- **🆓 무료 로컬 AI 전환**: 구독 한도 도달 또는 구독 이용 불가 시 Ollama 사용 (설치 및 설정 필요).
+- **📥 수동 가져오기**: ChatGPT 웹에서 생성한 JSON 콘텐츠를 OMNI에 등록.
+- **💾 게임 데이터 유지**: 구독 중단 후에도 지식, 소장품, 메모, 레벨 및 경험치 보존.
 
 #### 🔧 개선
-- 일반 유료 API 키 사용 경로 제거. ChatGPT 추가 크레딧은 사용자가 설정에서 꺼야 합니다.
-- 로컬/수동 응답 검증 및 무료 전환 테스트 추가
+- **유료 API 키 호출 제거**: 기존 API 키 기반 요청 경로 삭제.
+- **사용량 보호**: 구독 한도 도달 시 구독 호출 일시 중단 및 수동 재개. 추가 크레딧은 ChatGPT 설정에서 직접 비활성화 필요.
+- **응답 검증 및 오류 처리**: 무료 로컬 AI 전환과 수동 가져오기 검사 추가.
+
+#### 🧪 검증
+- 자동 테스트 15개 통과 (가상 응답 기준).
+- 실제 계정 인증, Ollama 생성 및 Windows EXE 실행은 별도 확인 필요.
 
 </details>
 
-<details open>
-<summary><b>📅 2026.12.27 — v.1</b></summary>
-
-<details open>
-<summary><b>✨ v.1 — PROJECT : OMNI 초기 구현</b></summary>
+<details>
+<summary><b>🌱 v.1 — PROJECT : OMNI 초기 구현</b></summary>
 
 #### ✨ 신규
 - **🏠 나의 방**: 따뜻한 픽셀 스타일, 시간대별 창문과 방 색상 변화
@@ -138,7 +143,9 @@ python -m unittest discover -s tests -v
 #### 🔧 개선
 - 개인정보/키를 소스와 분리, DB 중복 방지 및 API 오류 처리
 
+
 </details>
+
 </details>
 
 ---
