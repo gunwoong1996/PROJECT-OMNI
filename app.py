@@ -160,7 +160,7 @@ class Omni(tk.Tk):
             self.label(c,icon+"  "+label,10,fg=MUTED).pack(anchor="w")
             self.label(c,str(value),21,True).pack(anchor="w")
             c.bind("<Button-1>",lambda e,p=target:self.show(p))
-    def list_detail(self,rows,labels,detail,action=None,action_title=""):
+    def list_detail(self,rows,labels,detail,action=None,action_title="",action_hint="",action_state=None,initial=0):
         split=tk.Frame(self.content,bg=BG);split.pack(fill="both",expand=True)
         left=self.card(split,padx=8,pady=8);left.pack(side="left",fill="y",padx=(0,12));left.configure(width=275);left.pack_propagate(False)
         right=self.card(split,padx=19,pady=13);right.pack(side="left",fill="both",expand=True)
@@ -171,12 +171,21 @@ class Omni(tk.Tk):
         tray=tk.Frame(c,bg=PAPER);wid=c.create_window((0,0),window=tray,anchor="nw")
         tray.bind("<Configure>",lambda e:c.configure(scrollregion=c.bbox("all")))
         c.bind("<Configure>",lambda e:c.itemconfigure(wid,width=e.width))
-        text=tk.Text(right,wrap="word",bg=PAPER,fg=INK,font=(FONT,12),padx=10,pady=9,bd=0,spacing1=3,spacing3=8,highlightthickness=0)
-        scroll=ttk.Scrollbar(right,command=text.yview);text.configure(yscrollcommand=scroll.set)
-        scroll.pack(side="right",fill="y");text.pack(fill="both",expand=True);text.configure(state="disabled")
+        # Pack the action bar first; the expanding, scrollable text must never
+        # consume the space reserved for learning/receipt controls.
+        btn=None;buttons=[];selection=[None]
+        if action:
+            actions=tk.Frame(right,bg=PAPER);actions.pack(fill="x",pady=(0,10))
+            def act():
+                if selection[0] is not None:action(rows[selection[0]])
+            btn=self.button(actions,action_title,act,True);btn.pack(side="right");btn.configure(state="disabled")
+            if action_hint:self.label(actions,action_hint,10,fg=MUTED,wraplength=290,justify="left").pack(side="left",fill="x",expand=True)
+        body=tk.Frame(right,bg=PAPER);body.pack(fill="both",expand=True)
+        text=tk.Text(body,wrap="word",width=1,height=1,bg=PAPER,fg=INK,font=(FONT,12),padx=10,pady=9,bd=0,spacing1=3,spacing3=8,highlightthickness=0)
+        scroll=ttk.Scrollbar(body,command=text.yview);text.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right",fill="y");text.pack(side="left",fill="both",expand=True);text.configure(state="disabled")
         text.tag_configure("title",font=(FONT,19,"bold"),foreground=INK,spacing3=13)
         text.tag_configure("meta",font=(FONT,10),foreground=MUTED)
-        btn=None;buttons=[];selection=[None]
         def display(i):
             selection[0]=i
             for j,b in enumerate(buttons):b.configure(bg=SOFT if i==j else PAPER,fg=INK)
@@ -185,31 +194,35 @@ class Omni(tk.Tk):
             text.insert("end",parts[0]+"\n","title")
             if len(parts)>1:text.insert("end",parts[1])
             text.configure(state="disabled");text.yview_moveto(0)
-            if btn:btn.configure(state="normal")
+            if btn:
+                title,enabled=action_state(rows[i]) if action_state else (action_title,True)
+                btn.configure(text=title,state="normal" if enabled else "disabled")
         for i,label in enumerate(labels):
             b=tk.Label(tray,text=label,bg=PAPER,fg=INK,font=(FONT,11),anchor="w",justify="left",wraplength=220,padx=10,pady=13,cursor="hand2")
             b.pack(fill="x",pady=2);b.bind("<Button-1>",lambda e,j=i:display(j));buttons.append(b)
-        if action:
-            def act():
-                if selection[0] is not None:action(rows[selection[0]])
-            btn=self.button(right,action_title,act,True);btn.pack(anchor="e",pady=9);btn.configure(state="disabled")
-        if rows:display(0)
+        if rows:display(min(max(0,initial),len(rows)-1))
         else:
             self.label(tray,"아직 발견한 기록이 없어요.",10,fg=MUTED,wraplength=215).pack(pady=16)
             text.configure(state="normal");text.insert("1.0","아직 비어 있는 페이지\n","title");text.insert("end","첫 지식과 선물이 도착하면 여기에 기록됩니다.");text.configure(state="disabled")
     def knowledge_detail(self,r):
         return f"{r['title']}\n{r['category']} / {r['subcategory']}\n{r['day']}\n\n{r['body']}\n\n참고 자료 (AI 제안 · 미검증)\n{r['source']}"
     def view_learn(self):
-        self.heading("오늘의 지식","매일 3가지 랜덤 주제를 추천합니다. 더 알고 싶다면 추가 학습을 시작하세요.")
+        self.heading("오늘의 지식","내용을 읽고 학습 완료를 누르면 백과사전과 지식 우주에 즉시 등록됩니다.")
         row=tk.Frame(self.content,bg=BG);row.pack(fill="x",pady=(0,9))
         self.button(row,"오늘의 지식 준비 / 다시 시도",lambda:self.start("daily",self.day),True).pack(side="left")
         self.button(row,"+ 추가 지식",lambda:self.start("extra",self.day)).pack(side="left",padx=8)
         self.button(row,"수동 가져오기 (선택)",lambda:self.manual("daily" if not self.store.daily_count(self.day) else "extra",self.day)).pack(side="left",padx=8)
         self.generation_notice()
         rows=self.store.rows("SELECT * FROM knowledge WHERE day=? ORDER BY daily DESC,id",(self.day,))
-        self.list_detail(rows,[("✓ " if r["learned"] else "○ ")+r["title"] for r in rows],self.knowledge_detail,self.learn,"학습 완료 (+10 EXP)")
+        daily_done=sum(bool(r["learned"]) for r in rows if r["daily"])
+        initial=next((i for i,r in enumerate(rows) if not r["learned"]),0)
+        self.list_detail(rows,[("✓ " if r["learned"] else "○ ")+r["title"] for r in rows],
+                         self.knowledge_detail,self.learn,"학습 완료 (+10 EXP)",
+                         action_hint=f"오늘 학습 {daily_done}/3 완료 · 백과사전·지식 우주 등록",
+                         action_state=lambda r:("학습 완료됨",False) if r["learned"] else ("학습 완료 (+10 EXP)",True),
+                         initial=initial)
     def learn(self,r):
-        self.store.learn(r["id"]);self.status.set("지식 우주에 새로운 별이 밝혀졌습니다.");self.show(self.page)
+        self.store.learn(r["id"]);self.status.set("백과사전 등록 완료 · 지식 우주에 새로운 별이 밝혀졌습니다. +10 EXP");self.show(self.page)
     def view_library(self):
         self.heading("백과사전","학습 완료한 지식 · 분야별 분류")
         rows=self.store.rows("SELECT * FROM knowledge WHERE learned=1 ORDER BY category,subcategory,title")
@@ -232,17 +245,25 @@ class Omni(tk.Tk):
         self.generation_notice()
         rows=self.store.rows("SELECT * FROM gifts WHERE claimed=0 AND day<=? ORDER BY day DESC",(self.day,))
         def detail(r):return f"{r['day']} 00:00 KST\n\n미스터리 선물\n\n{'선물이 준비되었습니다. 열어 보세요!' if r['title'] else '아직 생성 대기 중입니다. 자동 생성이 가능하면 준비되며, 선물을 열어 다시 시도할 수 있습니다.'}"
-        self.list_detail(rows,[f"{r['day']} · {'도착' if r['title'] else '생성 대기'}" for r in rows],detail,self.open_gift,"선물 열기")
+        self.list_detail(rows,[f"{r['day']} · {'도착' if r['title'] else '생성 대기'}" for r in rows],
+                         detail,self.open_gift,"선물 열기",action_hint="선물을 열면 소장품 도감에 등록됩니다.",
+                         action_state=lambda r:("선물 열기 (+10 EXP)" if r["title"] else "선물 생성 / 다시 시도",True))
     def open_gift(self,r):
         if not r["title"]:
             if r["day"]==self.day:self.start("daily",r["day"])
             elif messagebox.askyesno("지난 선물","이 날짜의 선물을 생성할까요? 구독 또는 무료 로컬 AI를 사용합니다."):self.start("gift",r["day"])
             return
-        self.store.claim(r["day"]);messagebox.showinfo("오늘의 선물",f"{r['title']}\n\n{r['category']}\n\n{r['body']}\n\n소장품 도감에 등록되었습니다.");self.show("gift")
+        self.store.claim(r["day"])
+        self.status.set("소장품 도감 등록 완료 · +10 EXP")
+        self.gift_selected_day=r["day"]
+        messagebox.showinfo("선물 수령 완료",f"{r['title']}\n{r['category']} · +10 EXP\n\n소장품 도감에 등록되었습니다.")
+        self.show("collection")
     def view_collection(self):
         self.heading("소장품 도감","받은 실존 소장품의 디지털 기록")
         rows=self.store.rows("SELECT * FROM gifts WHERE claimed=1 ORDER BY day DESC")
-        self.list_detail(rows,[f"{r['category']} · {r['title']}" for r in rows],lambda r:f"{r['title']}\n{r['category']} | 수령 기준일 {r['day']}\n\n{r['body']}\n\n참고 자료 (AI 제안 · 미검증)\n{r['source']}")
+        selected=getattr(self,"gift_selected_day",None)
+        initial=next((i for i,r in enumerate(rows) if r["day"]==selected),0)
+        self.list_detail(rows,[f"{r['category']} · {r['title']}" for r in rows],lambda r:f"{r['title']}\n{r['category']} | 수령 기준일 {r['day']}\n\n{r['body']}\n\n참고 자료 (AI 제안 · 미검증)\n{r['source']}",initial=initial)
     def view_notes(self):
         self.heading("생각 기록","나만의 이야기. 메모는 PC에만 저장됩니다.")
         t=tk.Text(self.content,height=5,wrap="word",bg=PAPER,fg=INK,font=(FONT,11),padx=10,pady=8,bd=0);t.pack(fill="x")
