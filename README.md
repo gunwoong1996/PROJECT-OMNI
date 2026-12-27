@@ -27,11 +27,21 @@ EXE가 필요하면 Windows에서 `build_windows.bat`를 더블클릭합니다. 
 4. 구독 한도 도달 또는 구독 해지/연결 실패 시 로컬 AI를 사용할 수 있습니다. 로컬 모델 설치가 필요하며 PC 사양에 따라 느릴 수 있습니다.
 5. 로컬 AI 없이도 **ChatGPT 수동 가져오기**에서 프롬프트를 복사해 웹 ChatGPT에 입력하고 JSON 응답을 붙여넣을 수 있습니다. 외부 앱에 대한 ChatGPT 무료 모델 자동 전환은 공식 지원되지 않습니다.
 
-v.2는 일반 유료 API 키를 사용하지 않습니다. ChatGPT 계정 및 사용량 관리는 공식 서비스에서 수행합니다.
+v.3은 일반 유료 API 키를 사용하지 않습니다. ChatGPT 계정 및 사용량 관리는 공식 서비스에서 수행합니다.
 
 ---
 
 ## 🧭 현재 구현 기능
+
+<details open>
+<summary><b>🌙 v.3 — 나의 서재와 지식 우주</b></summary>
+
+- 아침·낮·저녁·밤으로 바뀌는 오리지널 픽셀 서재와 전체 UI 팔레트
+- 실시간 날짜·요일·시분초 및 경험치/일일 학습 진행 상태 고정 표시
+- 클릭 가능한 가구, 카드형 학습·백과사전, 별자리 형태의 8개 지식 행성
+- 로그인 단계별 오류 진단 및 오류 문구 복사, Windows 인증 모듈 번들링 강화
+
+</details>
 
 <details open>
 <summary><b>🪴 v.2 — 구독 연동 및 무료 모드</b></summary>
@@ -62,7 +72,7 @@ v.2는 일반 유료 API 키를 사용하지 않습니다. ChatGPT 계정 및 �
 <details>
 <summary><b>⏳ 다음 업데이트 예정</b></summary>
 
-- 방과 캐릭터의 정교한 픽셀 아트, 성장에 따른 공간 변화
+- 캐릭터 애니메이션 및 성장에 따른 공간 변화
 - 소장품 실제 사진 및 출처 자동 검증
 - 세부 지식 노드 연결, 검색, 복습 퀘스트
 - 데이터 백업/복원 UI 및 정식 배포
@@ -72,7 +82,7 @@ v.2는 일반 유료 API 키를 사용하지 않습니다. ChatGPT 계정 및 �
 ---
 
 ## 🧩 사용 기술
-- Python 3.12 / Tkinter (외부 UI 프레임워크 없이 Windows 실행)
+- Python 3.12 / Tkinter / Pillow (픽셀 아트)
 - SQLite / Sign in with ChatGPT OAuth (PKCE, OIDC) / Ollama 로컬 API
 - Windows Credential Manager (keyring)
 - PyInstaller / GitHub Actions
@@ -98,14 +108,32 @@ v.2는 일반 유료 API 키를 사용하지 않습니다. ChatGPT 계정 및 �
 ```bash
 python -m unittest discover -s tests -v
 ```
-가상 API 응답으로 데이터 처리, 구독 한도 중단 및 무료 전환을 검사합니다. 실제 ChatGPT 인증 및 구독 사용, Ollama 생성, Windows GUI/EXE 동작은 별도 확인이 필요합니다.
+가상 API 응답으로 데이터 처리, 구독 한도 중단 및 무료 전환, 인증 단계별 오류를 검사합니다. Linux에서 8개 메뉴의 GUI 실행을 확인했습니다. 실제 ChatGPT 인증 및 구독 사용, Ollama 생성, Windows GUI/EXE 동작은 별도 확인이 필요합니다.
 
 ---
 
 ## 📅 날짜별 업데이트 기록
 
 <details open>
-<summary><b>📅 2026.12.27</b> — v.1 → v.2</summary>
+<summary><b>📅 2026.12.27</b> — v.1 → v.3</summary>
+
+<details open>
+<summary><b>🌙 v.3 — 포근한 서재 · 지식 우주 · 로그인 진단</b></summary>
+
+#### ✨ 신규
+- **🏠 서재**: 오리지널 픽셀 아트 4종, 가구 클릭으로 메뉴 진입.
+- **🌌 지식 우주**: 학습 분야별 행성과 배경 별, 발견 지식 수 표시.
+- **🕰️ 현실 시간**: 시간대별 전체 화면 팔레트, 날짜·시분초 상시 표시.
+
+#### 🔧 개선
+- **UI 개편**: 사이드바, 카드형 학습/백과사전, 경험치와 진행 상태 대시보드.
+- **인증 진단**: 브라우저 콜백, 앱 등록, 토큰 교환, ID 토큰 검증의 오류를 구분하고 설정에서 복사 가능.
+- **Windows 빌드**: PyJWT, cryptography, 이미지 리소스 포함 강화.
+
+#### 🧪 검증
+- 자동 테스트 및 Linux GUI 8개 메뉴 실행 확인. 실제 계정 로그인과 Windows EXE는 미검증.
+
+</details>
 
 <details open>
 <summary><b>✨ v.2 — ChatGPT 구독 연동 · 무료 AI 전환</b></summary>
@@ -151,3 +179,4 @@ python -m unittest discover -s tests -v
 ---
 
 <p align="center">PROJECT : OMNI · Learn · Discover · Collect · Grow</p>
+

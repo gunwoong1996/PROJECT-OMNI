@@ -6,6 +6,9 @@ import json
 import secrets
 import time
 import uuid
+import re
+import ssl
+import socket
 import webbrowser
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlencode, urlsplit, parse_qs
@@ -23,6 +26,24 @@ class AuthError(RuntimeError): pass
 class PlanLimit(AuthError): pass
 class PlanUnavailable(PlanLimit): pass
 
+def safe_code(value):
+    """Never include auth URLs, credentials, raw response bodies or email addresses."""
+    return value if isinstance(value,str) and re.fullmatch(r"[a-zA-Z0-9_\-]{1,100}",value) else ""
+
+def login_message(exc):
+    if isinstance(exc,AuthError):
+        msg=str(exc.args[0])
+        code=safe_code(exc.args[1]) if len(exc.args)>1 else ""
+        return msg+("  [오류 코드: "+code+"]" if code else "")
+    if isinstance(exc,ModuleNotFoundError):
+        return "로그인 구성 요소 누락: PyJWT/cryptography를 포함하여 최신 EXE를 다시 빌드하세요."
+    if isinstance(exc,ssl.SSLError):
+        return "TLS 인증서 검증 실패. Windows 시간·인증서·네트워크를 확인하세요."
+    if isinstance(exc,OSError):
+        return "로컬 인증 연결 또는 브라우저 실행 실패. 기본 브라우저 및 로컬 연결을 확인하세요."
+    return "인증 처리 오류 ("+type(exc).__name__+"). 이 오류 문구를 전달해 주세요."
+
+
 def _form(url, data):
     try:
         with urlopen(Request(url, data=urlencode(data).encode(),headers={"Content-Type":"application/x-www-form-urlencoded"}),timeout=30) as r:
@@ -32,8 +53,17 @@ def _form(url, data):
         try:code=json.loads(e.read()).get("error","")
         except Exception:code=""
         if isinstance(code,dict):code=code.get("code","")
-        raise AuthError("ChatGPT 인증 오류 ("+str(e.code)+")", code) from None
-    except (OSError,ValueError):raise AuthError("ChatGPT 인증 서버에 연결할 수 없습니다.") from None
+        raise AuthError("토큰 교환 실패 (HTTP "+str(e.code)+"). 다시 로그인하거나 브라우저의 권한 승인을 확인하세요.", safe_code(code)) from None
+    except ssl.SSLError:raise AuthError("토큰 교환 TLS 인증서 검증 실패. Windows 시간과 네트워크를 확인하세요.") from None
+    except (OSError,ValueError):raise AuthError("토큰 교환 서버 연결 실패. 인터넷과 시스템 시간을 확인하세요.") from None
+
+def callback_fields(path, state):
+    """Accept only the expected loopback callback with matching state."""
+    parsed=urlsplit(path)
+    args=parse_qs(parsed.query)
+    if parsed.path!="/auth/callback":return 404,{}
+    if not hmac.compare_digest(args.get("state",[""])[0],state):return 400,{}
+    return 200,{k:v[0] for k,v in args.items() if k in ("code","error","client_id")}
 
 def load():
     try:
@@ -62,13 +92,15 @@ def login(host_id, previous=None, registration=None):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):pass
         def do_GET(self):
-            parsed=urlsplit(self.path)
-            args=parse_qs(parsed.query)
-            if parsed.path!="/auth/callback" or not hmac.compare_digest(args.get("state",[""])[0],state):
-                self.send_error(400,"Invalid callback");return
-            result.update({k:v[0] for k,v in args.items()})
+            status, fields=callback_fields(self.path,state)
+            if status!=200:
+                self.send_error(status,"Invalid callback");return
+            result.update(fields or {"error":"missing_auth_response"})
             self.send_response(200);self.send_header("Content-Type","text/plain; charset=utf-8");self.send_header("Cache-Control","no-store");self.end_headers()
-            self.wfile.write("Return to PROJECT : OMNI to finish connecting.".encode())
+            msg=("인증 오류 응답을 받았습니다. OMNI 설정에서 오류 내용을 확인하세요."
+                 if result.get("error") or not result.get("code")
+                 else "인증 응답 도착. PROJECT : OMNI 앱으로 돌아가 연결 처리 결과를 확인하세요.")
+            self.wfile.write(msg.encode("utf-8"))
     with HTTPServer(("127.0.0.1",0),Handler) as server:
         server.timeout=1
         uri=f"http://127.0.0.1:{server.server_port}/auth/callback"
@@ -81,27 +113,32 @@ def login(host_id, previous=None, registration=None):
             raise AuthError("시스템 브라우저를 열 수 없습니다.")
         end=time.monotonic()+600
         while not result and time.monotonic()<end:server.handle_request()
-    if not result:raise AuthError("로그인 시간이 만료되었습니다.")
-    if result.get("error"):raise AuthError("ChatGPT 로그인이 취소되었거나 권한이 거부되었습니다.")
+    if not result:raise AuthError("브라우저 인증 응답을 받지 못했습니다 (10분 초과). 승인 후 브라우저가 127.0.0.1로 돌아오는지 확인하세요.")
+    if result.get("error"):raise AuthError("브라우저 인증에서 권한이 거절되었거나 로그인에 실패했습니다.",safe_code(result["error"]))
+    if not result.get("code"):raise AuthError("인증 응답에 코드가 없습니다.")
     returned=result.get("client_id")
     if client=="dynamic_agent_client":
-        if not returned or returned==client:raise AuthError("클라이언트 등록이 완료되지 않았습니다.")
+        if not returned or returned==client:raise AuthError("앱 등록 실패: 인증 응답에 발급된 client_id가 없습니다. 구독 연동 지원 여부를 확인하세요.")
         client=returned
         if registration:registration(client)
     elif returned and returned!=client:raise AuthError("클라이언트 ID 불일치")
-    if not result.get("code"):raise AuthError("인증 코드가 없습니다.")
     tokens=_form(AUTH+"/api/accounts/oauth/token",dict(grant_type="authorization_code",client_id=client,
         code=result["code"],code_verifier=verifier,redirect_uri=uri,resource=RESOURCE))
-    import jwt
+    try:
+        import jwt
+    except ImportError:
+        raise AuthError("JWT 인증 구성 요소가 누락되었습니다. v.3 EXE를 다시 빌드하세요.") from None
+    if not tokens.get("id_token"):raise AuthError("토큰 교환 응답에 ID 토큰이 없습니다.")
     try:
         id_token=tokens["id_token"]
         jwks=jwt.PyJWKClient(AUTH+"/.well-known/jwks.json",timeout=15)
         signing_key=jwks.get_signing_key_from_jwt(id_token)
         claims=jwt.decode(id_token,signing_key.key,algorithms=["RS256","ES256"],audience=client,issuer=AUTH,
                           options={"require":["exp","iss","aud","sub","nonce"]})
-        if not hmac.compare_digest(str(claims["nonce"]),nonce):raise ValueError("nonce")
-        if previous.get("subject") and previous["subject"]!=claims["sub"]:raise ValueError("identity")
-    except Exception:raise AuthError("ChatGPT 계정의 서명 또는 신원을 확인할 수 없습니다.") from None
+    except Exception as exc:
+        raise AuthError("ID 토큰 서명 검증 실패 ("+type(exc).__name__+"). Windows 시간·네트워크를 확인하세요.") from None
+    if not hmac.compare_digest(str(claims["nonce"]),nonce):raise AuthError("ID 토큰 nonce가 일치하지 않습니다. 안전을 위해 인증을 종료했습니다.")
+    if previous.get("subject") and previous["subject"]!=claims["sub"]:raise AuthError("기존 연결과 다른 계정입니다. 동일 계정으로 다시 로그인하세요.")
     profile=dict(client_id=client,subject=claims["sub"],email=claims.get("email","ChatGPT"),
         ext_agent_host_id=host_id,id_token=id_token,scopes=tokens.get("scope","").split(),
         access_token=tokens.get("access_token",""),refresh_token=tokens.get("refresh_token",""),

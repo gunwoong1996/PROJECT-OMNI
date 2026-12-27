@@ -1,0 +1,85 @@
+"""Original art atlas and rendered astronomy map for the desktop UI."""
+from pathlib import Path
+import math
+import random
+import sys
+import tkinter as tk
+from PIL import Image, ImageTk
+from .core import CATEGORIES
+from .room import draw_room
+
+BASE = Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent.parent)) / "assets"
+PHASES={"아침":(0,0),"낮":(1,0),"저녁":(0,1),"밤":(1,1)}
+def room_image(canvas,phase,has_gift,callback):
+    """Crop original authored atlas into a panel for display, never distort it."""
+    source=BASE/"room_atlas.webp"
+    if not source.is_file():
+        return draw_room(canvas,phase,has_gift,callback)
+    try:
+        if not hasattr(canvas,"_omni_atlas"):
+            with Image.open(source) as im:canvas._omni_atlas=im.convert("RGB")
+        atlas=canvas._omni_atlas
+        ix,iy=PHASES.get(phase,(1,1));aw,ah=atlas.size
+        panel=atlas.crop((ix*aw//2,iy*ah//2,(ix+1)*aw//2,(iy+1)*ah//2))
+        w,h=max(1,canvas.winfo_width()),max(1,canvas.winfo_height())
+        scale=min(w/panel.width,h/panel.height)
+        size=(max(1,int(panel.width*scale)),max(1,int(panel.height*scale)))
+        # Pixel artwork uses nearest-neighbor scaling to retain its texture.
+        canvas._omni_photo=ImageTk.PhotoImage(panel.resize(size,Image.Resampling.NEAREST))
+        canvas.delete("all")
+        x=(w-size[0])/2;y=(h-size[1])/2
+        canvas.create_image(x,y,image=canvas._omni_photo,anchor="nw")
+        # Stable hot spots, supplemented by the labeled shortcuts below the art.
+        for u,v,label,target in [(0.36,0.67,"책상","learn"),(0.76,0.42,"망원경","map"),(0.16,0.37,"책장","library"),(0.88,0.66,"진열장","collection"),(0.79,0.83,"선물","gift")]:
+            px=x+u*size[0];py=y+v*size[1];tag="hot-"+target
+            canvas.create_oval(px-10,py-10,px+10,py+10,fill="#2d3841",outline="#edd5a3",width=2,tags=tag)
+            canvas.create_text(px,py,text="✦",font=("Segoe UI Symbol",10),fill="#f6deb1",tags=tag)
+            canvas.tag_bind(tag,"<Button-1>",lambda e,t=target:callback(t))
+            canvas.tag_bind(tag,"<Enter>",lambda e:canvas.configure(cursor="hand2"))
+            canvas.tag_bind(tag,"<Leave>",lambda e:canvas.configure(cursor=""))
+    except (OSError,ValueError):draw_room(canvas,phase,has_gift,callback)
+
+PLANETS=[("#81a89d","#bcddc5"),("#bc9269","#e9bc8e"),("#6689b5","#a5c9e5"),("#a190c2","#d3bce9"),
+         ("#cfaf75","#f4d89c"),("#bd8196","#f0b8c4"),("#8ca775","#cbe1ac"),("#93a5c2","#c7d6ed")]
+
+def galaxy(canvas,counts,callback):
+    canvas.delete("all")
+    w,h=max(canvas.winfo_width(),1),max(canvas.winfo_height(),1)
+    cx,cy=w*.5,h*.49
+    # Sparse layered, muted night sky and nebula. Fixed seed avoids flicker.
+    rng=random.Random(918)
+    for _ in range(400):
+        x=rng.uniform(0,w);y=rng.uniform(0,h)
+        color=rng.choice(("#58617f","#35496b","#a7b4cc","#d4c6a0","#273753"))
+        r=rng.choice((.5,.7,1,1.4))
+        canvas.create_oval(x-r,y-r,x+r,y+r,fill=color,outline="")
+    for i in range(3):
+        rx=w*(.18+.11*i);ry=h*(.12+.105*i)
+        canvas.create_oval(cx-rx,cy-ry,cx+rx,cy+ry,outline="#354663",dash=(2,7),width=1)
+    # Wide ellipse instead of a cramped ring.
+    rx=min(w*.35,420);ry=min(h*.32,235)
+    for i,(cat,palette) in enumerate(zip(CATEGORIES,PLANETS)):
+        a=i*math.tau/8-math.pi/2
+        x=cx+rx*math.cos(a);y=cy+ry*math.sin(a)
+        active=counts.get(cat,0)>0;color,highlight=palette if active else ("#47546e","#7787a2")
+        tag="planet-"+str(i)
+        canvas.create_line(cx,cy,x,y,fill="#61728b" if active else "#324260",dash=(2,6),width=1)
+        for r in (36,30):
+            canvas.create_oval(x-r,y-r,x+r,y+r,outline="#293b57" if not active else "#53647c",width=1,tags=tag)
+        canvas.create_oval(x-22,y-22,x+22,y+22,fill=color,outline=highlight,width=1,tags=tag)
+        canvas.create_arc(x-19,y-19,x+19,y+19,start=40,extent=133,style="arc",outline=highlight,width=4,tags=tag)
+        canvas.create_arc(x-32,y-10,x+32,y+10,start=175,extent=190,style="arc",outline=highlight,width=2,tags=tag)
+        canvas.create_text(x,y+43,text=cat,font=("Malgun Gothic",10,"bold"),fill="#e4ddcc",tags=tag)
+        canvas.create_text(x,y+58,text=f"발견 {counts.get(cat,0)}",font=("Malgun Gothic",8),fill="#9aa8bc",tags=tag)
+        if active:
+            for n in range(min(counts[cat],8)):
+                angle=n*2.39996;rr=29
+                sx=x+rr*math.cos(angle);sy=y+rr*math.sin(angle)
+                canvas.create_oval(sx-1.7,sy-1.7,sx+1.7,sy+1.7,fill="#fff0bb",outline="",tags=tag)
+        canvas.tag_bind(tag,"<Button-1>",lambda e,c=cat:callback(c))
+        canvas.tag_bind(tag,"<Enter>",lambda e:canvas.configure(cursor="hand2"))
+        canvas.tag_bind(tag,"<Leave>",lambda e:canvas.configure(cursor=""))
+    for r,col in [(48,"#24354e"),(37,"#414656"),(30,"#c39e69"),(25,"#f1d8a4")]:
+        canvas.create_oval(cx-r,cy-r,cx+r,cy+r,fill=col,outline="")
+    canvas.create_text(cx,cy,text="OMNI",fill="#40362d",font=("Georgia",11,"bold"))
+    canvas.create_text(cx,cy+70,text="나의 지식 우주",fill="#f0dcb3",font=("Malgun Gothic",11,"bold"))

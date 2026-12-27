@@ -7,16 +7,24 @@ import sqlite3
 import json
 import webbrowser
 from omni import core, ai, chatgpt, local_ai, provider
-from omni.room import draw_room
+from omni.art import room_image, galaxy
 
-BG="#eee7d8"; PAPER="#fcf7ed"; INK="#3a3934"; ACC="#648777"; MUTED="#756e63"
 FONT="Malgun Gothic"
+THEMES={
+    "아침":("#f3eadc","#fff8ed","#44382e","#597c6c","#877365","#e7dace","#d3bd9f","#273a3c"),
+    "낮":("#f1ebdc","#fffbf4","#3f3b31","#557c68","#7c7666","#e4dfcd","#d8cbb2","#293d3b"),
+    "저녁":("#e9d9ca","#f8eadd","#4a3632","#996a5e","#8c6f65","#dfc6b7","#cdb09a","#3d333f"),
+    "밤":("#20283c","#2b354a","#f2e9d7","#a2c5ac","#acb5c4","#364258","#455269","#151e2f"),
+}
+BG,PAPER,INK,ACC,MUTED,SOFT,LINE,NAV=THEMES["밤"]
+NAV_ITEMS=[("home","⌂","나의 방"),("learn","✦","오늘의 지식"),("library","▤","백과사전"),("map","✧","지식 우주"),("gift","◇","별빛 우편함"),("collection","▦","소장품 도감"),("notes","✎","생각 기록"),("settings","⚙","설정")]
 
 class Omni(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("PROJECT : OMNI — 제2의 인생")
-        self.geometry("1120x750"); self.minsize(950,660); self.configure(bg=BG)
+        self.geometry(f"{min(1280,self.winfo_screenwidth()-45)}x{min(820,self.winfo_screenheight()-90)}")
+        self.minsize(1000,650); self.configure(bg=BG)
         self.store=core.Store(core.data_dir()/"omni.sqlite3")
         self.profile=chatgpt.load(); self.model=self.store.get("plan_model",ai.DEFAULT_MODEL)
         self.plan_enabled=self.store.get("plan_enabled","0")=="1"
@@ -26,38 +34,76 @@ class Omni(tk.Tk):
         self.host_id=self.store.get("chatgpt_host_id") or chatgpt.new_host()
         self.store.set("chatgpt_host_id",self.host_id)
         self.busy=False; self.results=queue.Queue(); self.attempted=set(); self.login_busy=False
-        self.day=""; self.phase=""; self.page="home"; self.clock=tk.StringVar()
+        self.day=""; self.phase=core.phase(core.now().hour); self.page="home"; self.clock=tk.StringVar(); self.date_label=tk.StringVar(); self.time_label=tk.StringVar(); self.login_diagnostic=""; self.apply_palette()
         self.status=tk.StringVar(value="작은 방에서 시작하는 무한한 세계")
-        self.styles(); self.build(); self.tick(); self.show("home")
+        self.styles(); self.build(); self.tick()
         self.after(150,self.poll)
         self.protocol("WM_DELETE_WINDOW",self.close)
+    def apply_palette(self):
+        global BG,PAPER,INK,ACC,MUTED,SOFT,LINE,NAV
+        BG,PAPER,INK,ACC,MUTED,SOFT,LINE,NAV=THEMES.get(self.phase,THEMES["밤"])
+        self.configure(bg=BG)
     def styles(self):
-        s=ttk.Style(self); s.theme_use("clam")
-        s.configure("TButton",font=(FONT,10),padding=(11,8),background="#e2ddce",foreground=INK,borderwidth=0)
-        s.map("TButton",background=[("active","#c9d5c7"),("disabled","#d8d4c8")])
-        s.configure("Accent.TButton",background=ACC,foreground="white")
-        s.configure("TEntry",padding=6)
+        s=ttk.Style(self);s.theme_use("clam")
+        s.configure("TButton",font=(FONT,10,"bold"),padding=(15,9),background=SOFT,foreground=INK,borderwidth=0,focuscolor=LINE)
+        s.map("TButton",background=[("active",LINE),("disabled",SOFT)])
+        s.configure("Accent.TButton",background=ACC,foreground="#152c2b" if self.phase=="밤" else "#ffffff")
+        s.map("Accent.TButton",background=[("active",LINE)],foreground=[("active",INK)])
+        s.configure("TEntry",padding=8,fieldbackground=PAPER,foreground=INK)
+        s.configure("TCombobox",padding=6,fieldbackground=PAPER,foreground=INK,background=SOFT)
         s.configure("Treeview",background=PAPER,fieldbackground=PAPER,foreground=INK,rowheight=34,font=(FONT,10))
         s.configure("Treeview.Heading",font=(FONT,10,"bold"))
-        s.configure("Horizontal.TProgressbar",background=ACC,troughcolor="#d9d4c7")
+        s.configure("Horizontal.TProgressbar",background=ACC,troughcolor=SOFT,borderwidth=0,thickness=7)
+        s.configure("Vertical.TScrollbar",background=SOFT,troughcolor=PAPER,borderwidth=0,arrowsize=10)
     def label(self,parent,text="",size=11,bold=False,**kw):
         bg=kw.pop("bg",parent.cget("bg"))
         return tk.Label(parent,text=text,bg=bg,fg=kw.pop("fg",INK),font=(FONT,size,"bold" if bold else "normal"),**kw)
     def button(self,parent,text,command,accent=False):
         return ttk.Button(parent,text=text,command=command,style="Accent.TButton" if accent else "TButton")
+    def card(self,parent,**kw):
+        return tk.Frame(parent,bg=PAPER,highlightbackground=LINE,highlightthickness=1,**kw)
     def build(self):
-        header=tk.Frame(self,bg=BG,padx=25,pady=13);header.pack(fill="x")
-        self.label(header,"PROJECT : OMNI",22,True).pack(side="left")
-        self.label(header,"v.2  |  제2의 인생",10,fg=MUTED).pack(side="left",padx=15)
-        clock=self.label(header,size=13,bold=True,textvariable=self.clock);clock.pack(side="right")
-        self.nav=tk.Frame(self,bg="#dfd8c9",padx=14,pady=7);self.nav.pack(fill="x")
-        for page,title in [("home","나의 방"),("learn","오늘의 지식"),("library","백과사전"),("map","지식 우주"),("gift","우편함"),("collection","소장품"),("notes","생각 기록"),("settings","설정")]:
-            self.button(self.nav,title,lambda x=page:self.show(x)).pack(side="left",padx=3)
-        self.content=tk.Frame(self,bg=BG,padx=24,pady=16);self.content.pack(fill="both",expand=True)
-        self.label(self,size=10,fg=MUTED,textvariable=self.status,anchor="w",padx=24,pady=8).pack(fill="x",side="bottom")
+        self.shell=tk.Frame(self,bg=BG);self.shell.pack(fill="both",expand=True)
+        self.nav=tk.Frame(self.shell,bg=NAV,width=205,padx=15,pady=20);self.nav.pack(side="left",fill="y");self.nav.pack_propagate(False)
+        self.main=tk.Frame(self.shell,bg=BG);self.main.pack(side="left",fill="both",expand=True)
+        self.header=tk.Frame(self.main,bg=BG,padx=25,pady=13);self.header.pack(fill="x")
+        self.header_title=self.label(self.header,"나의 방",16,True);self.header_title.pack(side="left")
+        clockbox=tk.Frame(self.header,bg=BG);clockbox.pack(side="right")
+        self.label(clockbox,textvariable=self.time_label,size=17,bold=True).pack(anchor="e")
+        self.label(clockbox,textvariable=self.date_label,size=9,fg=MUTED).pack(anchor="e")
+        self.content=tk.Frame(self.main,bg=BG,padx=24,pady=8);self.content.pack(fill="both",expand=True)
+        self.footer=self.label(self.main,size=9,fg=MUTED,textvariable=self.status,anchor="w",padx=24,pady=8)
+        self.footer.pack(fill="x",side="bottom")
+        self.refresh_nav()
+    def refresh_nav(self):
+        for child in self.nav.winfo_children():child.destroy()
+        self.nav.configure(bg=NAV)
+        self.label(self.nav,"✦   OMNI",23,True,bg=NAV,fg="#efd6a6").pack(anchor="w",pady=(5,0))
+        self.label(self.nav,"작은 방, 무한한 우주",10,bg=NAV,fg="#c6c7c4").pack(anchor="w",pady=(3,24))
+        for page,icon,title in NAV_ITEMS:
+            selected=self.page==page
+            color="#456257" if selected else NAV
+            b=tk.Label(self.nav,text=icon+"   "+title,bg=color,fg="#fff0d5" if selected else "#d0d9d5",
+                       font=(FONT,11,"bold" if selected else "normal"),anchor="w",padx=12,pady=10,cursor="hand2")
+            b.pack(fill="x",pady=2)
+            b.bind("<Button-1>",lambda e,x=page:self.show(x))
+            b.bind("<Enter>",lambda e,b=b:b.configure(bg="#50655f"))
+            b.bind("<Leave>",lambda e,b=b,c=color:b.configure(bg=c))
+        self.label(self.nav,"PROJECT : OMNI  v.3",9,bg=NAV,fg="#b6c2c4").pack(side="bottom",anchor="w")
+        self.label(self.nav,"제2의 인생",10,bg=NAV,fg="#efd6a6").pack(side="bottom",anchor="w",pady=6)
+    def recolor(self):
+        self.apply_palette();self.styles()
+        for w in (self.shell,self.main,self.header,self.content):w.configure(bg=BG)
+        for w in self.header.winfo_children():
+            w.configure(bg=BG)
+            if isinstance(w,tk.Label):w.configure(fg=INK)
+            for child in w.winfo_children():child.configure(bg=BG,fg=INK)
+        self.footer.configure(bg=BG,fg=MUTED)
     def tick(self):
         t=core.now(); day=t.date().isoformat(); phase=core.phase(t.hour)
         self.clock.set(f"{t:%Y.%m.%d} ({'월화수목금토일'[t.weekday()]})  {t:%H:%M:%S}  KST · {phase}")
+        self.time_label.set(f"{t:%H:%M:%S}  ·  {phase}")
+        self.date_label.set(f"{t:%Y.%m.%d} ({'월화수목금토일'[t.weekday()]})  KST")
         changed=(day!=self.day or phase!=self.phase)
         day_changed=day!=self.day; self.day=day;self.phase=phase
         if day_changed:
@@ -72,54 +118,83 @@ class Omni(tk.Tk):
         if not self.store.daily_count(self.day) or not self.store.rows("SELECT title FROM gifts WHERE day=? AND title IS NOT NULL",(self.day,)):
             self.attempted.add(self.day); self.start("daily",self.day)
     def show(self,page):
-        self.page=page
+        self.page=page;self.recolor()
+        self.header_title.configure(text=next((title for key,_,title in NAV_ITEMS if key==page),"OMNI"))
+        self.refresh_nav()
         for child in self.content.winfo_children():child.destroy()
         getattr(self,"view_"+page)()
     def heading(self,title,subtitle=""):
-        self.label(self.content,title,20,True).pack(anchor="w")
-        if subtitle:self.label(self.content,subtitle,10,fg=MUTED).pack(anchor="w",pady=(2,12))
+        self.label(self.content,title,22,True).pack(anchor="w",pady=(2,0))
+        if subtitle:self.label(self.content,subtitle,10,fg=MUTED,wraplength=750,justify="left").pack(anchor="w",pady=(3,12))
     def view_home(self):
         k,g,n,lv,xp=self.store.stats()
-        self.heading("나의 방",f"Lv. {lv:02} · 초보 탐구자   |   {self.phase}")
-        room=tk.Canvas(self.content,bg="#393b49" if self.phase=="밤" else "#d3c4ac",highlightthickness=0,height=310)
-        room.pack(fill="both",expand=True)
-        has_gift=bool(self.store.rows("SELECT 1 FROM gifts WHERE claimed=0 AND day<=?",(self.day,)))
-        room.bind("<Configure>",lambda e:draw_room(room,self.phase,has_gift,self.show))
-        bar=tk.Frame(self.content,bg=BG,pady=8);bar.pack(fill="x")
-        self.label(bar,f"Lv. {lv}  ·  EXP {xp}/100",11,True).pack(side="left")
-        ttk.Progressbar(bar,value=xp,maximum=100,length=160).pack(side="left",padx=10)
+        self.heading("나만의 작은 서재",f"{self.phase}의 작은 방 · 오늘의 발견을 시작해 보세요.")
+        top=tk.Frame(self.content,bg=BG);top.pack(fill="both",expand=True)
+        scene=self.card(top);scene.pack(side="left",fill="both",expand=True,padx=(0,12))
+        art=tk.Canvas(scene,bg="#182431" if self.phase=="밤" else "#a88a70",highlightthickness=0,height=240)
+        art.pack(fill="both",expand=True,padx=5,pady=5)
+        pending=self.store.rows("SELECT 1 FROM gifts WHERE claimed=0 AND day<=?",(self.day,))
+        art.bind("<Configure>",lambda e:room_image(art,self.phase,bool(pending),self.show))
+        controls=tk.Frame(scene,bg=PAPER,padx=7,pady=7);controls.pack(fill="x")
+        for text,page in [("✦  책상","learn"),("✧  망원경","map"),("◇  선물","gift"),("✎  일기장","notes")]:
+            self.button(controls,text,lambda p=page:self.show(p)).pack(side="left",fill="x",expand=True,padx=2)
+        right=self.card(top,padx=15,pady=15);right.pack(side="right",fill="y");right.configure(width=240);right.pack_propagate(False)
+        self.label(right,"초보 탐구자",12,True).pack(anchor="w")
+        self.label(right,f"Lv. {lv:02}",29,True,fg=ACC).pack(anchor="w",pady=(2,0))
+        self.label(right,f"EXP  {xp} / 100",9,fg=MUTED).pack(anchor="w",pady=4)
+        ttk.Progressbar(right,value=xp,maximum=100).pack(fill="x",pady=(0,17))
         completed=self.store.rows("SELECT COUNT(*) FROM knowledge WHERE day=? AND daily=1 AND learned=1",(self.day,))[0][0]
-        self.label(bar,f"오늘 {completed}/3  |  지식 {k}  ·  소장품 {g}  ·  메모 {n}",11).pack(side="right")
+        self.label(right,"오늘의 발견",12,True).pack(anchor="w",pady=(0,5))
+        for name,val,dest in [("지식 학습",f"{completed} / 3","learn"),("미수령 선물",str(len(pending)),"gift")]:
+            row=tk.Frame(right,bg=PAPER);row.pack(fill="x",pady=3)
+            self.label(row,name,10,fg=MUTED).pack(side="left")
+            self.label(row,val,11,True).pack(side="right")
+            self.button(right,"학습 시작" if dest=="learn" else "우편함 열기",lambda p=dest:self.show(p),dest=="learn").pack(fill="x",pady=(1,7))
         if not (self.plan_enabled or self.local_enabled):
-            self.button(self.content,"AI 연결 및 무료 모드 설정",lambda:self.show("settings"),True).pack(anchor="e")
-        else:
-            self.button(self.content,"오늘의 학습",lambda:self.show("learn"),True).pack(anchor="e")
+            self.button(right,"AI 연결 설정",lambda:self.show("settings")).pack(side="bottom",fill="x")
+        metrics=tk.Frame(self.content,bg=BG);metrics.pack(fill="x",pady=(12,0))
+        for label,value,icon,target in [("발견한 지식",k,"✦","library"),("소장품",g,"◇","collection"),("생각 기록",n,"✎","notes")]:
+            c=self.card(metrics,padx=13,pady=8);c.pack(side="left",fill="x",expand=True,padx=(0,8) if target!="notes" else (0,0))
+            self.label(c,icon+"  "+label,10,fg=MUTED).pack(anchor="w")
+            self.label(c,str(value),21,True).pack(anchor="w")
+            c.bind("<Button-1>",lambda e,p=target:self.show(p))
     def list_detail(self,rows,labels,detail,action=None,action_title=""):
-        split=tk.PanedWindow(self.content,orient="horizontal",bg=BG,sashwidth=8,bd=0)
-        split.pack(fill="both",expand=True)
-        left=tk.Frame(split,bg=PAPER);right=tk.Frame(split,bg=PAPER,padx=12,pady=12)
-        split.add(left,minsize=250,width=330);split.add(right,minsize=370)
-        lb=tk.Listbox(left,bg=PAPER,fg=INK,selectbackground=ACC,font=(FONT,11),bd=0,highlightthickness=0,activestyle="none")
-        scroll=ttk.Scrollbar(left,command=lb.yview);lb.configure(yscrollcommand=scroll.set)
-        scroll.pack(side="right",fill="y");lb.pack(fill="both",expand=True)
-        for label in labels:lb.insert("end",label)
-        text=tk.Text(right,wrap="word",bg=PAPER,fg=INK,font=(FONT,12),padx=8,pady=8,bd=0,spacing1=4,spacing3=6)
-        sy=ttk.Scrollbar(right,command=text.yview);text.configure(yscrollcommand=sy.set)
-        sy.pack(side="right",fill="y");text.pack(fill="both",expand=True);text.configure(state="disabled")
-        btn=None
-        def display(event=None):
-            sel=lb.curselection()
-            if not sel:return
-            value=detail(rows[sel[0]])
-            text.configure(state="normal");text.delete("1.0","end");text.insert("1.0",value);text.configure(state="disabled")
+        split=tk.Frame(self.content,bg=BG);split.pack(fill="both",expand=True)
+        left=self.card(split,padx=8,pady=8);left.pack(side="left",fill="y",padx=(0,12));left.configure(width=275);left.pack_propagate(False)
+        right=self.card(split,padx=19,pady=13);right.pack(side="left",fill="both",expand=True)
+        self.label(left,f"기록 {len(rows)}개",10,True,fg=MUTED).pack(anchor="w",padx=5,pady=(0,8))
+        list_frame=tk.Frame(left,bg=PAPER);list_frame.pack(fill="both",expand=True)
+        c=tk.Canvas(list_frame,bg=PAPER,highlightthickness=0);c.pack(side="left",fill="both",expand=True)
+        sy=ttk.Scrollbar(list_frame,command=c.yview);sy.pack(side="right",fill="y");c.configure(yscrollcommand=sy.set)
+        tray=tk.Frame(c,bg=PAPER);wid=c.create_window((0,0),window=tray,anchor="nw")
+        tray.bind("<Configure>",lambda e:c.configure(scrollregion=c.bbox("all")))
+        c.bind("<Configure>",lambda e:c.itemconfigure(wid,width=e.width))
+        text=tk.Text(right,wrap="word",bg=PAPER,fg=INK,font=(FONT,12),padx=10,pady=9,bd=0,spacing1=3,spacing3=8,highlightthickness=0)
+        scroll=ttk.Scrollbar(right,command=text.yview);text.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right",fill="y");text.pack(fill="both",expand=True);text.configure(state="disabled")
+        text.tag_configure("title",font=(FONT,19,"bold"),foreground=INK,spacing3=13)
+        text.tag_configure("meta",font=(FONT,10),foreground=MUTED)
+        btn=None;buttons=[];selection=[None]
+        def display(i):
+            selection[0]=i
+            for j,b in enumerate(buttons):b.configure(bg=SOFT if i==j else PAPER,fg=INK)
+            value=detail(rows[i]);parts=value.split("\n",1)
+            text.configure(state="normal");text.delete("1.0","end")
+            text.insert("end",parts[0]+"\n","title")
+            if len(parts)>1:text.insert("end",parts[1])
+            text.configure(state="disabled");text.yview_moveto(0)
             if btn:btn.configure(state="normal")
+        for i,label in enumerate(labels):
+            b=tk.Label(tray,text=label,bg=PAPER,fg=INK,font=(FONT,11),anchor="w",justify="left",wraplength=220,padx=10,pady=13,cursor="hand2")
+            b.pack(fill="x",pady=2);b.bind("<Button-1>",lambda e,j=i:display(j));buttons.append(b)
         if action:
             def act():
-                if lb.curselection():action(rows[lb.curselection()[0]])
-            btn=self.button(right,action_title,act,True);btn.pack(anchor="e",pady=8);btn.configure(state="disabled")
-        lb.bind("<<ListboxSelect>>",display)
-        if rows:lb.selection_set(0);display()
-        else:text.configure(state="normal");text.insert("1.0","아직 기록이 없습니다.");text.configure(state="disabled")
+                if selection[0] is not None:action(rows[selection[0]])
+            btn=self.button(right,action_title,act,True);btn.pack(anchor="e",pady=9);btn.configure(state="disabled")
+        if rows:display(0)
+        else:
+            self.label(tray,"아직 발견한 기록이 없어요.",10,fg=MUTED,wraplength=215).pack(pady=16)
+            text.configure(state="normal");text.insert("1.0","아직 비어 있는 페이지\n","title");text.insert("end","첫 지식과 선물이 도착하면 여기에 기록됩니다.");text.configure(state="disabled")
     def knowledge_detail(self,r):
         return f"{r['title']}\n{r['category']} / {r['subcategory']}\n{r['day']}\n\n{r['body']}\n\n참고 자료 (AI 제안 · 미검증)\n{r['source']}"
     def view_learn(self):
@@ -137,26 +212,12 @@ class Omni(tk.Tk):
         rows=self.store.rows("SELECT * FROM knowledge WHERE learned=1 ORDER BY category,subcategory,title")
         self.list_detail(rows,[f"{r['category']} · {r['title']}" for r in rows],self.knowledge_detail)
     def view_map(self):
-        self.heading("지식 우주","행성을 선택하면 해당 분야에서 밝혀진 별을 볼 수 있습니다.")
-        c=tk.Canvas(self.content,bg="#1e2542",highlightthickness=0);c.pack(fill="both",expand=True)
+        self.heading("OMNI UNIVERSE","아직 밝혀지지 않은 은하를 탐험하세요. 행성을 선택하면 지식별 기록이 나타납니다.")
+        frame=self.card(self.content,padx=5,pady=5);frame.pack(fill="both",expand=True)
+        c=tk.Canvas(frame,bg="#111b31",highlightthickness=0);c.pack(fill="both",expand=True)
         counts={r[0]:r[1] for r in self.store.rows("SELECT category,COUNT(*) FROM knowledge WHERE learned=1 GROUP BY category")}
-        def render(e):
-            c.delete("all");w,h=e.width,e.height;cx,cy=w/2,h/2
-            for i in range(100):
-                x=(i*137.51)%w;y=(i*73.17)%h
-                c.create_oval(x,y,x+2,y+2,fill="#8893ae",outline="")
-            radius=min(w*.34,h*.34)
-            colors=["#86afa4","#d4a47c","#8fa9d5","#b8a3cf","#d4c184","#d5a1ae","#adc78b","#a7b8c9"]
-            for i,cat in enumerate(core.CATEGORIES):
-                angle=i*math.tau/8-math.pi/2;x=cx+radius*math.cos(angle);y=cy+radius*math.sin(angle)
-                tag="planet"+str(i);color=colors[i] if counts.get(cat) else "#505873"
-                c.create_line(cx,cy,x,y,fill="#69748e",dash=(3,5))
-                c.create_oval(x-23,y-23,x+23,y+23,fill=color,outline="#a5abc1",tags=tag)
-                c.create_text(x,y+37,text=f"{cat} · {counts.get(cat,0)}",fill="#eee7d8",font=(FONT,10),tags=tag)
-                c.tag_bind(tag,"<Button-1>",lambda ev,cat=cat:self.category_detail(cat))
-            c.create_oval(cx-30,cy-30,cx+30,cy+30,fill="#f0d5a2",outline="#e6b771",width=2)
-            c.create_text(cx,cy,text="OMNI",font=(FONT,11,"bold"),fill="#403831")
-        c.bind("<Configure>",render)
+        c.bind("<Configure>",lambda e:galaxy(c,counts,self.category_detail))
+        self.label(frame,f"발견한 별  {sum(counts.values())}개  ·  개척한 분야  {len(counts)} / {len(core.CATEGORIES)}",10,bold=True).pack(anchor="w",padx=10,pady=6)
     def category_detail(self,cat):
         for child in self.content.winfo_children():child.destroy()
         self.heading(cat)
@@ -193,20 +254,25 @@ class Omni(tk.Tk):
         info="연결되지 않음"
         if self.profile.get("subject"):info=self.profile.get("email","ChatGPT")+" · "+("구독 권한 승인" if chatgpt.DIRECT in self.profile.get("scopes",[]) else "구독 권한 없음")
         self.label(self.content,info,10,fg=MUTED).pack(anchor="w",pady=4)
+        if self.login_diagnostic:
+            alert=self.card(self.content,padx=9,pady=8);alert.pack(fill="x",pady=(0,7))
+            self.label(alert,self.login_diagnostic,10,True,wraplength=680,justify="left").pack(anchor="w")
+            self.button(alert,"오류 문구 복사",lambda:(self.clipboard_clear(),self.clipboard_append(self.login_diagnostic))).pack(anchor="e")
+
         line=tk.Frame(self.content,bg=BG);line.pack(fill="x")
         self.button(line,"Continue with ChatGPT",self.login,True).pack(side="left")
         self.button(line,"구독 사용량 관리",lambda:webbrowser.open(chatgpt.USAGE_URL)).pack(side="left",padx=5)
         self.button(line,"로그아웃",self.logout).pack(side="left",padx=5)
         allowed=tk.BooleanVar(value=self.plan_enabled)
         tk.Checkbutton(self.content,text="ChatGPT에서 추가 크레딧 사용을 끈 것을 확인했고, 구독 사용을 허용합니다.",
-          variable=allowed,bg=BG,fg=INK,font=(FONT,10),anchor="w").pack(anchor="w",pady=6)
+          variable=allowed,bg=BG,fg=INK,selectcolor=BG,activebackground=BG,activeforeground=INK,font=(FONT,10),anchor="w").pack(anchor="w",pady=6)
         self.label(self.content,"확인하지 않으면 ChatGPT 구독 요청은 보내지 않습니다. 사용 한도 및 크레딧은 ChatGPT에서 관리됩니다.",10,fg=MUTED).pack(anchor="w")
         if self.plan_paused:
             self.label(self.content,"구독 한도 도달로 호출 일시 중지됨",11,True,fg="#9a6549").pack(anchor="w")
             self.button(self.content,"사용량 확인 후 구독 재개",self.resume).pack(anchor="w",pady=4)
         self.label(self.content,"무료 로컬 AI · Ollama",13,True).pack(anchor="w",pady=(12,4))
         local=tk.BooleanVar(value=self.local_enabled)
-        tk.Checkbutton(self.content,text="구독 사용 불가 시 로컬 AI로 자동 전환",variable=local,bg=BG,fg=INK,font=(FONT,10)).pack(anchor="w")
+        tk.Checkbutton(self.content,text="구독 사용 불가 시 로컬 AI로 자동 전환",variable=local,bg=BG,fg=INK,selectcolor=BG,activebackground=BG,activeforeground=INK,font=(FONT,10)).pack(anchor="w")
         model=tk.StringVar(value=self.local_model)
         ttk.Combobox(self.content,textvariable=model,values=local_ai.LOCAL_MODELS,state="readonly",width=20).pack(anchor="w")
         self.label(self.content,"1. Ollama 설치 후 실행   2. Windows 터미널에서 아래 명령 실행",10,fg=MUTED).pack(anchor="w",pady=4)
@@ -227,13 +293,13 @@ class Omni(tk.Tk):
         self.label(self.content,f"데이터 위치: {core.data_dir()}",10,fg=MUTED).pack(anchor="w")
     def login(self):
         if self.busy or self.login_busy:return
-        self.login_busy=True;self.status.set("브라우저에서 ChatGPT 계정 로그인 및 권한을 승인하세요.")
+        self.login_busy=True;self.login_diagnostic="";self.status.set("브라우저에서 ChatGPT 계정 로그인 및 권한을 승인하세요.")
         previous=dict(self.profile);host=self.host_id
         def worker():
             try:
                 profile=chatgpt.login(host,previous,registration=lambda client:chatgpt.save(dict(previous,client_id=client)))
                 saved=chatgpt.save(profile);self.results.put(("login",profile,saved))
-            except Exception:self.results.put(("login_error","ChatGPT 연결에 실패했습니다. 브라우저에서 권한을 승인했는지 확인하세요."))
+            except Exception as exc:self.results.put(("login_error",chatgpt.login_message(exc)))
         threading.Thread(target=worker,daemon=True).start()
     def logout(self):
         if self.busy or self.login_busy:return
@@ -288,12 +354,12 @@ class Omni(tk.Tk):
         else:
             typ=message[0]
             if typ=="login":
-                self.login_busy=False;self.profile=message[1]
+                self.login_busy=False;self.login_diagnostic="";self.profile=message[1]
                 self.plan_enabled=False;self.store.set("plan_enabled","0")
                 self.status.set("ChatGPT 연결 완료. 구독 사용·크레딧 설정을 확인하세요." if message[2] else "연결 완료 · 자격 증명 저장 실패, 현재 실행 중에만 사용")
                 self.show("settings")
             elif typ=="login_error":
-                self.login_busy=False;self.status.set(message[1]);messagebox.showwarning("ChatGPT",message[1])
+                self.login_busy=False;self.login_diagnostic=message[1];self.status.set("ChatGPT 연결 실패 · 설정에서 오류 세부 정보 확인");self.show("settings")
             elif typ=="logout":
                 self.login_busy=False;self.profile=message[1];self.status.set("로그아웃 완료" if message[2] else "로컬 로그아웃 완료. 원격 연결은 ChatGPT 설정에서 확인하세요.");self.show("settings")
             elif typ=="generated":
