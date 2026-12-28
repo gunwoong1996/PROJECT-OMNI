@@ -8,7 +8,7 @@ from datetime import date,timedelta
 from PIL import ImageGrab
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import app
-from omni import core,life,life_expansion,life_story,decor,character,daily_event,village,companion
+from omni import core,life,life_expansion,life_story,decor,character,daily_event,village,companion,discoveries
 
 def main():
     out=Path("ui-preview");out.mkdir(exist_ok=True)
@@ -59,6 +59,13 @@ def main():
                 for _ in range(12):time.sleep(.06);w.update()
             x,y=w.winfo_rootx(),w.winfo_rooty();ImageGrab.grab(bbox=(x,y,x+w.winfo_width(),y+w.winfo_height())).save(out/"village-walking.png")
             snap("village-day","world_map","낮")
+            find,node,_=discoveries.today(day)
+            w._village_node=node;snap("discovery-sparkle","world_map","낮")
+            sc=w.world_scene;sc.discover()
+            snap("discovery-complete","world_map","낮")
+            w._adventure_mode="discoveries";snap("discovery-album","adventure")
+            w._adventure_mode="today"
+
             snap("adventure-today","adventure")
             w._adventure_mode="rewards";snap("adventure-rewards","adventure","낮")
             w._adventure_mode="today";w.open_guide("guide_home");snap("companion","guide")

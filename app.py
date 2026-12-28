@@ -13,7 +13,7 @@ from omni import core, ai, chatgpt, local_ai, provider, updater, __version__
 from omni.art import room_image, galaxy
 from omni import knowledge_art, collectible_art, weather, knowledge, sources
 from PIL import Image, ImageTk
-from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio, world, character, decor, daily_event, adventure, solar, residents, companion
+from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio, world, character, decor, daily_event, adventure, solar, residents, companion, discoveries
 from omni.cloud_ui import CloudUI
 
 FONT="Malgun Gothic"
@@ -289,9 +289,23 @@ class Omni(tk.Tk,CloudUI):
         self.button(head,"모험 일지",lambda:self.show("adventure")).pack(side="right",padx=5)
         self.button(head,"동행",lambda:self.open_guide("guide_home")).pack(side="right")
         hints=tk.Frame(self.content,bg=BG);hints.pack(fill="x",pady=(3,8))
-        self.label(hints,"WASD / 방향키 · 길 클릭 · E 입장/대화",10,fg=MUTED).pack(side="left")
+        self.label(hints,"WASD / 방향키 · E 대화/입장 · F 발견",10,fg=MUTED).pack(side="left")
         status=tk.StringVar(value="길을 따라 탐험")
         self.label(hints,textvariable=status,size=10,bold=True,fg=ACC).pack(side="right")
+        find,node,clue=discoveries.today(self.day);day=self.day
+        found=day in discoveries.load(self.store)["days"]
+        cluebar=self.card(self.content,rounded=True,padx=8,pady=3);cluebar.pack(fill="x",pady=(0,4))
+        clue_text=tk.StringVar(value=("오늘 발견 완료 · "+find.title) if found else "오늘의 단서 · "+clue)
+        self.label(cluebar,textvariable=clue_text,size=10,fg=ACC,wraplength=445,justify="left").pack(side="left",fill="x",expand=True)
+        def album():
+            self._adventure_mode="discoveries";self.show("adventure")
+        self.button(cluebar,"발견 도감",album).pack(side="right")
+        def discovered(position):
+            if self.day!=day or core.now().date().isoformat()!=day:return False
+            if not discoveries.claim(self.store,day,position):return False
+            clue_text.set("발견! "+find.title+" · 도감에 등록됐어요.")
+            self.status.set("오늘의 발견 · "+find.title+" (성장 점수 변화 없음)")
+            return True
         bar=tk.Frame(self.content,bg=BG);bar.pack(side="bottom",fill="x",pady=(6,0))
         for col in range(3):bar.columnconfigure(col,weight=1,uniform="map")
         for idx,key in enumerate(world.order(self.store)):
@@ -303,7 +317,8 @@ class Omni(tk.Tk,CloudUI):
         self.world_scene=world.VillageScene(self.content,self.show,self.phase,FONT,
             gender=appearance["gender"],rank=rank,start=getattr(self,"_village_node","home"),status=status.set,
             remember=lambda node:setattr(self,"_village_node",node),animated=self.store.get("room_animation","1")!="0",
-            guide=self.open_guide,accessory=adventure.ribbon(sum(daily_event.collection(daily_event.load(self.store))[0].values())))
+            guide=self.open_guide,accessory=adventure.ribbon(sum(daily_event.collection(daily_event.load(self.store))[0].values())),
+            discovery_node=None if found else node,on_discovery=discovered)
         self.world_scene.pack(fill="both",expand=True);self.world_scene.focus_set()
     def open_guide(self,key):
         if key not in adventure.GUIDES:return
@@ -346,7 +361,7 @@ class Omni(tk.Tk,CloudUI):
         right=tk.Frame(body,bg=PAPER,width=370);right.pack(side="right",fill="both",expand=True);right.pack_propagate(False)
         title=tk.Frame(right,bg=PAPER);title.pack(fill="x",pady=(0,4))
         self.label(title,name,19,True,fg=ACC,wraplength=230).pack(side="left")
-        lines=g.lines if is_dog else residents.dialogue(key,self.phase,self.day)
+        lines=g.lines if is_dog else residents.dialogue(key,self.phase,self.day)+(discoveries.today(self.day)[2],)
         if is_dog:
             def rename():
                 value=simpledialog.askstring("동행 이름","새 이름 (1~16자)",initialvalue=name,parent=self)
@@ -395,7 +410,28 @@ class Omni(tk.Tk,CloudUI):
         def select(value):self._adventure_mode=value;self.show("adventure")
         self.button(tab,"오늘의 여정",lambda:select("today"),mode=="today").pack(side="left",padx=(0,5))
         self.button(tab,"성장 수집록",lambda:select("rewards"),mode=="rewards").pack(side="left")
+        self.button(tab,"발견 도감",lambda:select("discoveries"),mode=="discoveries").pack(side="left",padx=5)
         self.label(tab,f"{state.title}  ·  {state.total:,}P",11,True,fg=ACC).pack(side="right")
+        if mode=="discoveries":
+            profile=discoveries.load(self.store);collected=discoveries.collection(profile)
+            item,node,clue=discoveries.today(self.day);found=self.day in profile["days"]
+            top=self.card(self.content,rounded=True,padx=10,pady=7);top.pack(fill="x",pady=(0,6))
+            self.label(top,f"발견 {sum(bool(v) for v in collected.values())}/8종 · 함께한 탐험 {len(profile['days'])}일",13,True,fg=ACC).pack(anchor="w")
+            self.label(top,("오늘의 발견 완료 · "+item.title) if found else "오늘의 단서 · "+clue,10,fg=MUTED,wraplength=500,justify="left").pack(side="left",anchor="w",pady=2)
+            self.button(top,"마을 탐험",lambda:self.show("world_map"),not found).pack(side="right")
+            grid=tk.Frame(self.content,bg=BG);grid.pack(fill="both",expand=True)
+            for c in range(4):grid.columnconfigure(c,weight=1,uniform="find")
+            for r in range(2):grid.rowconfigure(r,weight=1,uniform="find")
+            for i,find in enumerate(discoveries.ITEMS):
+                days=collected[find.key];panel=self.card(grid,rounded=True,padx=5,pady=5)
+                panel.grid(row=i//4,column=i%4,sticky="nsew",padx=3,pady=3)
+                photo=ImageTk.PhotoImage(discoveries.sprite(find.key,bool(days)).resize((48,48),Image.Resampling.NEAREST),master=panel)
+                icon=tk.Label(panel,image=photo,bg=PAPER,bd=0);icon._photo=photo;icon.pack(pady=2)
+                self.label(panel,find.title if days else "미발견",11,True,fg=ACC if days else MUTED).pack()
+                self.label(panel,f"{len(days)}회 · 첫 발견 {days[0][5:]}" if days else "아직 발견하지 못했어요",9,fg=MUTED).pack(pady=(3,0))
+                if days:self.label(panel,find.description,9,fg=INK,wraplength=130,justify="center").pack(pady=(3,0))
+            self.label(self.content,"마을 속 가상의 기념품입니다. 하루 한 번 발견 · 놓친 날의 불이익 없음",9,fg=MUTED).pack(anchor="w",pady=(4,0))
+            return
         if mode=="rewards":
             top=self.card(self.content,rounded=True,padx=10,pady=8);top.pack(fill="x",pady=(0,6))
             self.label(top,f"장식 {data['decorations']}/6  ·  사건 조각 {data['shards']}  ·  기념 문장 {sum(m['unlocked'] for m in data['milestones'])}/{len(data['milestones'])}",12,True,fg=ACC).pack(anchor="w")

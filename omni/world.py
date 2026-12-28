@@ -8,7 +8,7 @@ import time
 import math
 import tkinter as tk
 from PIL import Image, ImageTk
-from . import life, life_expansion, life_story, village, adventure, residents, companion
+from . import life, life_expansion, life_story, village, adventure, residents, companion, discoveries
 
 ASSETS=Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent.parent))/"assets"
 
@@ -143,11 +143,11 @@ class VillageScene(Scene):
     key bindings, nested event loops, fullscreen capture, or state writes.
     """
     KEYS={"left":(-1,0),"a":(-1,0),"right":(1,0),"d":(1,0),"up":(0,-1),"w":(0,-1),"down":(0,1),"s":(0,1)}
-    def __init__(self,parent,callback,phase="밤",font="Malgun Gothic",gender="male",rank=0,start="home",status=None,remember=None,animated=True,guide=None,accessory=0):
+    def __init__(self,parent,callback,phase="밤",font="Malgun Gothic",gender="male",rank=0,start="home",status=None,remember=None,animated=True,guide=None,accessory=0,discovery_node=None,on_discovery=None):
         super().__init__(parent,MAP,callback,phase,font)
         self.walker=village.Walker(start);self.gender=gender;self.rank=rank
         self.status=status or (lambda text:None);self.remember=remember or (lambda node:None)
-        self.guide=guide;self.accessory=accessory;self.dog_photos={};self.npc_boxes={};self.npc_photos=[]
+        self.guide=guide;self.accessory=accessory;self.discovery_node=discovery_node;self.on_discovery=on_discovery;self.discovery_box=None;self.dog_photos={};self.npc_boxes={};self.npc_photos=[]
         self.patrols={key:residents.Patrol(key,phase) for key in adventure.FIELD_GUIDES} if guide else {}
         self.npc_walkers={key:p.walker for key,p in self.patrols.items()}
         self.trail=[self.walker.position];self.dog_position=self.walker.position;self.dog_facing="right"
@@ -181,6 +181,9 @@ class VillageScene(Scene):
             mark=self.create_oval(0,0,0,0,fill="#263746",outline="#eed49d")
             label=self.create_text(0,0,text="!",font=(self.font,8,"bold"),fill="#ffe6b4")
             self.npc_items[key]=(icon,mark,label)
+        self._star_glow=self.create_oval(0,0,0,0,outline="#e7cd8d",width=1,state="hidden")
+        self._star=self.create_polygon(0,0,0,0,fill="#fff1b5",outline="#a87a41",width=1,state="hidden")
+        self._star_text=self.create_text(0,0,text="F",font=(self.font,8,"bold"),fill="#fff1b5",state="hidden")
         self._sprite_item=self.create_image(0,0,anchor="s")
         self._hint_bg=self.create_rectangle(0,0,0,0,fill="#25313b",outline="#edcf96",state="hidden")
         self._hint=self.create_text(0,0,text="E",font=(self.font,8,"bold"),fill="#ffdf9f",state="hidden")
@@ -202,6 +205,7 @@ class VillageScene(Scene):
         self.coords(self._sprite_item,px,py)
         self.paint_dog(height)
         self.paint_npcs()
+        self.paint_discovery()
         door=self.walker.near_door
         npc=self.near_guide() if not door else None
         if door or npc:
@@ -213,6 +217,7 @@ class VillageScene(Scene):
         else:
             self.itemconfigure(self._hint_bg,state="hidden");self.itemconfigure(self._hint,state="hidden")
             caption="이동 중" if self.walker.moving else "길을 따라 탐험"
+        if self.discovery_near():caption+=" · F 발견"
         if caption!=self._last_caption:self.status(caption);self._last_caption=caption
         if self.walker.node!=self._last_node:
             self._last_node=self.walker.node;self.remember(self._last_node)
@@ -222,6 +227,29 @@ class VillageScene(Scene):
         else:
             self.destination=None;self.itemconfigure(self._ring,state="hidden")
         if self.animated:self.ambient(time.monotonic())
+    def discovery_near(self):
+        return bool(self.discovery_node and village.distance(self.walker.position,village.NODES[self.discovery_node])<=discoveries.REACH)
+    def paint_discovery(self):
+        self.discovery_box=None
+        if not self.discovery_node or village.distance(self.walker.position,village.NODES[self.discovery_node])>discoveries.VISIBLE_RADIUS:
+            for item in (self._star_glow,self._star,self._star_text):self.itemconfigure(item,state="hidden")
+            return
+        x,y=self.map_point(village.NODES[self.discovery_node]);y-=10
+        r=7+int(2*(1+math.sin(time.monotonic()*4))) if self.animated else 8
+        self.coords(self._star_glow,x-r-3,y-r-3,x+r+3,y+r+3)
+        self.coords(self._star,x,y-r,x+3,y-3,x+r,y,x+3,y+3,x,y+r,x-3,y+3,x-r,y,x-3,y-3)
+        self.coords(self._star_text,x,y-17)
+        self.itemconfigure(self._star_glow,state="normal");self.itemconfigure(self._star,state="normal")
+        self.itemconfigure(self._star_text,state="normal" if self.discovery_near() else "hidden")
+        self.discovery_box=(x-11,y-11,x+11,y+11)
+    def discover(self):
+        if not self.discovery_near() or not self.on_discovery:return False
+        if not self.on_discovery(self.walker.position):return False
+        self.discovery_node=None;self.paint();return True
+    def discovery_at(self,x,y):
+        if not self.discovery_box:return False
+        a,b,c,d=self.discovery_box
+        return a<=x<=c and b<=y<=d
     def paint_npcs(self):
         _,_,w,h=self.view_rect
         size=max(22,round(34*min(w/village.WIDTH,h/village.HEIGHT)))
@@ -276,7 +304,7 @@ class VillageScene(Scene):
         return "guide_home" if a<=x<=c and b<=y<=d else None
     def motion(self,e):
         super().motion(e)
-        if not self.hover:self.configure(cursor="hand2" if self.guide_at(e.x,e.y) else "")
+        if not self.hover:self.configure(cursor="hand2" if self.guide_at(e.x,e.y) or self.discovery_at(e.x,e.y) else "")
     def ambient(self,t):
         # Glints, falling petals and river ripples use stable, bounded items.
         for i,(xx,yy) in enumerate(((272,250),(427,221),(211,322),(57,222),(338,243))):
@@ -305,6 +333,8 @@ class VillageScene(Scene):
         if key in self.KEYS:
             self.held_keys.add(key);self.walker.cancel_route();self.destination=None
             return "break"
+        if key=="f":
+            self.discover();return "break"
         if key in ("e","return","space"):
             target=self.walker.near_door
             if target:self.callback(target)
@@ -329,6 +359,11 @@ class VillageScene(Scene):
         target=self.target_at(event.x,event.y)
         if target:
             self.callback(target);return
+        if self.discovery_at(event.x,event.y):
+            self.focus_set()
+            if not self.discover():
+                self.held_keys.clear();self.destination=self.discovery_node;self.walker.go(self.discovery_node);self.paint()
+            return
         guide=self.guide_at(event.x,event.y)
         if guide:self.guide(guide);return
         self.focus_set()
