@@ -185,6 +185,7 @@ class VillageScene(Scene):
         self._star=self.create_polygon(0,0,0,0,fill="#fff1b5",outline="#a87a41",width=1,state="hidden")
         self._star_text=self.create_text(0,0,text="F",font=(self.font,8,"bold"),fill="#fff1b5",state="hidden")
         self._sprite_item=self.create_image(0,0,anchor="s")
+        for item in (self._star_glow,self._star,self._star_text):self.tag_raise(item)
         self._hint_bg=self.create_rectangle(0,0,0,0,fill="#25313b",outline="#edcf96",state="hidden")
         self._hint=self.create_text(0,0,text="E",font=(self.font,8,"bold"),fill="#ffdf9f",state="hidden")
         self.paint()
@@ -234,7 +235,7 @@ class VillageScene(Scene):
         if not self.discovery_node or village.distance(self.walker.position,village.NODES[self.discovery_node])>discoveries.VISIBLE_RADIUS:
             for item in (self._star_glow,self._star,self._star_text):self.itemconfigure(item,state="hidden")
             return
-        x,y=self.map_point(village.NODES[self.discovery_node]);y-=10
+        x,y=self.map_point(village.NODES[self.discovery_node]);x+=13;y-=9
         r=7+int(2*(1+math.sin(time.monotonic()*4))) if self.animated else 8
         self.coords(self._star_glow,x-r-3,y-r-3,x+r+3,y+r+3)
         self.coords(self._star,x,y-r,x+3,y-3,x+r,y,x+3,y+3,x,y+r,x-3,y+3,x-r,y,x-3,y-3)
