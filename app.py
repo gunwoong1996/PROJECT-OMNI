@@ -1202,6 +1202,7 @@ class Omni(tk.Tk,CloudUI):
             # Original detailed record list is kept; tiles are another entry point.
             pages=max(1,(len(rows)+5)//6);index=min(getattr(self,"_honor_gallery_page",0),pages-1)
             self._honor_gallery_page=index
+            nav=tk.Frame(self.content,bg=BG);nav.pack(side="bottom",fill="x",pady=(4,0))
             grid=tk.Frame(self.content,bg=BG);grid.pack(fill="both",expand=True)
             for c in range(3):grid.columnconfigure(c,weight=1,uniform="honor_tiles")
             for r in range(2):grid.rowconfigure(r,weight=1,uniform="honor_tiles")
@@ -1223,7 +1224,6 @@ class Omni(tk.Tk,CloudUI):
                 self.label(card,row["title"] if len(row["title"])<=26 else row["title"][:25]+"…",11,True,wraplength=180,justify="center").pack()
                 self.label(card,row["category"]+" · "+row["day"],9,fg=MUTED).pack()
                 self.button(card,"기록 보기",lambda r=row:open_record(r)).pack(pady=(4,0))
-            nav=tk.Frame(self.content,bg=BG);nav.pack(fill="x")
             def goto(n):self._honor_gallery_page=n;self.show("honor")
             prev=self.button(nav,"이전",lambda:goto(index-1));prev.pack(side="left")
             nxt=self.button(nav,"다음",lambda:goto(index+1));nxt.pack(side="right")
