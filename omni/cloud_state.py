@@ -5,11 +5,11 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 from .core import Store
-from . import life, life_expansion, life_story
+from . import life, life_expansion, life_story, decor
 
 SCHEMA=1
 TABLES=("days","knowledge","learned_dates","review_letters","knowledge_sources","gifts","notes","growth")
-SHARED_SETTINGS=("start_day","nav_order","nickname",life.KEY,life_expansion.KEY,life_story.KEY)
+SHARED_SETTINGS=("start_day","nav_order","nickname",life.KEY,life_expansion.KEY,life_story.KEY,decor.KEY)
 MAX_BYTES=12*1024*1024
 
 def nickname(value):
@@ -33,7 +33,7 @@ def has_personal_data(data):
     tables=data["tables"]
     return bool(any(tables[k] for k in ("knowledge","notes","growth","learned_dates","review_letters","knowledge_sources")) or
                 any(row.get("title") for row in tables["gifts"]) or
-                any(data["settings"].get(k) for k in ("nickname","nav_order",life.KEY,life_expansion.KEY,life_story.KEY)))
+                any(data["settings"].get(k) for k in ("nickname","nav_order",life.KEY,life_expansion.KEY,life_story.KEY,decor.KEY)))
 
 def encoded(data):
     raw=json.dumps(data,ensure_ascii=False,sort_keys=True,separators=(",",":"),allow_nan=False).encode("utf-8")
@@ -66,6 +66,10 @@ def restore(store,data):
         if not settings[life_story.KEY]:raise ValueError("인생 연대기 기록 형식 오류")
         life_story.decode(settings[life_story.KEY])
     elif store.get(life_story.KEY):raise ValueError("인생 연대기 기록이 없는 이전 버전의 저장본입니다. 기존 기록을 보존했습니다.")
+    if decor.KEY in settings:
+        if not settings[decor.KEY]:raise ValueError("꾸미기 설정 형식 오류")
+        decor.decode(settings[decor.KEY])
+    elif store.get(decor.KEY):raise ValueError("꾸미기 설정이 없는 이전 버전의 저장본입니다. 기존 기록을 보존했습니다.")
     db=store.db
     with db:
         for table in reversed(TABLES):db.execute(f"DELETE FROM {table}")

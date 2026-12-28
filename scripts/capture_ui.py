@@ -8,7 +8,7 @@ from datetime import date,timedelta
 from PIL import ImageGrab
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import app
-from omni import core,life,life_expansion,life_story
+from omni import core,life,life_expansion,life_story,decor,character
 
 def main():
     out=Path("ui-preview");out.mkdir(exist_ok=True)
@@ -58,6 +58,15 @@ def main():
             snap("character-day","character","낮")
             snap("home-night","home")
             snap("home-day","home","낮")
+            decor.set_gender(s,"female")
+            total=character.calculate(s,day).total
+            for key in ("tomes","plant","globe"):decor.toggle(s,key,total)
+            snap("decor-night","decor")
+            snap("female-character","character")
+            snap("female-home","home")
+            snap("female-home-day","home","낮")
+            decor.set_gender(s,"male")
+            for key in ("tomes","plant","globe"):decor.toggle(s,key,total)
             snap("profile","profile")
             snap("activity","activity","낮")
             w.edit_activity();w.update();dialog=next(v for v in w.winfo_children() if isinstance(v,app.tk.Toplevel))

@@ -91,9 +91,11 @@ def gains(before,after):
     prior={a.key:a.points for a in before.abilities}
     return tuple((BY_KEY[a.key].title,a.points-prior[a.key]) for a in after.abilities if a.points>prior[a.key])
 
-@lru_cache(maxsize=4)
-def portrait(rank):
+@lru_cache(maxsize=8)
+def portrait(rank,gender="male"):
     if not 0<=rank<len(RANKS):raise ValueError("캐릭터 단계 오류")
-    with Image.open(ASSET) as im:
+    if gender not in ("male","female"):raise ValueError("캐릭터 선택 오류")
+    source=ASSET if gender=="male" else ASSET.with_name("character_female_atlas.webp")
+    with Image.open(source) as im:
         w,h=im.size;x,y=rank%2,rank//2
         return im.crop((x*w//2+2,y*h//2+2,(x+1)*w//2-2,(y+1)*h//2-2)).convert("RGB")

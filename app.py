@@ -13,7 +13,7 @@ from omni import core, ai, chatgpt, local_ai, provider, updater, __version__
 from omni.art import room_image, galaxy
 from omni import knowledge_art, collectible_art, weather, knowledge, sources
 from PIL import Image, ImageTk
-from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio, world, character
+from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio, world, character, decor
 from omni.cloud_ui import CloudUI
 
 FONT="Malgun Gothic"
@@ -331,7 +331,7 @@ class Omni(tk.Tk,CloudUI):
         if day_changed:
             self.store.sync(day);self.store.prepare_review(day)
         if changed:
-            if self.page in ("home","growth","learn","gift","map","review","profile","activity","world_map","character") or self.page in world.BY_KEY:
+            if self.page in ("home","growth","learn","gift","map","review","profile","activity","world_map","character","decor") or self.page in world.BY_KEY:
                 self.show(self.page)
             if day_changed:self.auto()
         self.cloud_tick()
@@ -360,7 +360,7 @@ class Omni(tk.Tk,CloudUI):
         self.dismiss_reward()
         if self.cloud_pending and page!="settings":page="settings"
         self.page=page;self.recolor();self._nav_auto_expand=True;self._nav_scroll_to_page=True
-        name=world.BY_KEY[page].title if page in world.BY_KEY and page!="home" else "별빛 마을" if page=="world_map" else "캐릭터 상태" if page=="character" else next((title for key,_,title in NAV_ITEMS if key==page),"OMNI")
+        name=world.BY_KEY[page].title if page in world.BY_KEY and page!="home" else "별빛 마을" if page=="world_map" else "캐릭터 상태" if page=="character" else "서재 꾸미기" if page=="decor" else next((title for key,_,title in NAV_ITEMS if key==page),"OMNI")
         self.header_title.configure(text=name)
         dest=world.destination(page)
         if dest and dest!=page:
@@ -392,6 +392,8 @@ class Omni(tk.Tk,CloudUI):
         if not delta and not gains:return
         gain_text=" · ".join(f"{name} +{points}P" for name,points in gains)
         if rank_up:gain_text=ability_after.title+" 해금 · "+gain_text
+        new_items=tuple(k for k in decor.unlocked(ability_after.total) if k not in decor.unlocked(ability_before.total)) if ability_after else ()
+        if new_items:gain_text="장식 "+decor.BY_KEY[new_items[0]].name+" 해금 · "+gain_text
         if gains:detail=(detail+" · " if detail else "")+gain_text
         self.dismiss_reward()
         # Nonmodal notification: no focus grab, no fake reward, never obscures action bar.
@@ -421,7 +423,11 @@ class Omni(tk.Tk,CloudUI):
         if subtitle:self.label(self.content,subtitle,10,fg=MUTED,wraplength=750,justify="left").pack(anchor="w",pady=(3,8))
     def view_home(self):
         k,g,n,lv,xp=self.store.stats()
-        self.heading("나만의 작은 서재",f"{self.season} · {self.phase}의 작은 방 · 오늘의 발견을 시작해 보세요.")
+        current=character.calculate(self.store,self.day);appearance=decor.load(self.store)
+        heading=tk.Frame(self.content,bg=BG);heading.pack(fill="x")
+        self.label(heading,"나만의 작은 서재",23,True).pack(side="left")
+        self.button(heading,"서재 꾸미기",lambda:self.show("decor")).pack(side="right")
+        self.label(self.content,f"{self.season} · {self.phase}의 작은 방 · 매일 새로운 지식 3개가 도착합니다.",10,fg=MUTED).pack(anchor="w",pady=(3,8))
         top=tk.Frame(self.content,bg=BG);top.pack(fill="both",expand=True)
         scene=self.card(top,rounded=True);scene.pack(side="left",fill="both",expand=True,padx=(0,12))
         scene.configure(highlightthickness=1,highlightbackground=LINE)
@@ -432,17 +438,17 @@ class Omni(tk.Tk,CloudUI):
             current=self.weather_current
             return current.code if current and current.fresh(core.now()) else None
         art.bind("<Configure>",lambda e:room_image(art,self.phase,bool(pending),self.show,self.season,
-            animated=self.store.get("room_animation","1")!="0",weather_code=room_weather))
+            animated=self.store.get("room_animation","1")!="0",weather_code=room_weather,gender=appearance["gender"],decorations=decor.equipped(appearance,current.total)))
         controls=tk.Frame(scene,bg=PAPER,padx=8,pady=10);controls.pack(fill="x")
-        for idx,(text,page) in enumerate([("책상","learn"),("망원경","map"),("선물","gift"),("일기장","notes")]):
-            button=self.button(controls," "+text,lambda p=page:self.show(p))
-            button.configure(image=ui_theme.icon(self,page,INK,16),compound="left",style="Room.TButton",width=6)
-            controls.grid_columnconfigure(idx,weight=1,uniform="room")
+        quests=rpg_ui.daily_quests(self.store,self.day)
+        for idx,(text,page) in enumerate([("오늘의 지식 "+quests[0].progress,"learn"),("망원경","map"),("선물","gift"),("일기장","notes")]):
+            button=self.button(controls," "+text,lambda p=page:self.show(p),page=="learn")
+            button.configure(image=ui_theme.icon(self,page,("#1d1a14" if self.phase=="밤" else "#fffdfa") if page=="learn" else INK,16),compound="left",style="Accent.TButton" if page=="learn" else "Room.TButton",width=1)
+            controls.grid_columnconfigure(idx,weight=2 if page=="learn" else 1,uniform="room")
             button.grid(row=0,column=idx,sticky="ew",padx=2)
         right=self.card(top,rounded=True,padx=10,pady=6);right.pack(side="right",fill="y",before=scene);right.configure(width=242);right.pack_propagate(False)
         profile=tk.Frame(right,bg=PAPER);profile.pack(fill="x")
         crest=tk.Label(profile,bg=PAPER,bd=0)
-        current=character.calculate(self.store,self.day)
         crest._photo=self.character_portrait(current.rank,48,crest);crest.configure(image=crest._photo)
         crest.pack(side="left",padx=(0,9))
         identity=tk.Frame(profile,bg=PAPER);identity.pack(side="left",fill="x",expand=True)
@@ -649,14 +655,62 @@ class Omni(tk.Tk,CloudUI):
             t.insert("end",portfolio.preview(chosen,mode.get()) if chosen else "선택한 항목이 없습니다.\n\n왼쪽에서 공유할 기록을 하나씩 선택하세요.");t.configure(state="disabled")
         box.bind("<<ListboxSelect>>",refresh);cb.bind("<<ComboboxSelected>>",refresh);refresh()
     def character_portrait(self,rank,size,master):
-        try:im=character.portrait(rank).resize((size,size),Image.Resampling.NEAREST)
+        try:im=character.portrait(rank,decor.load(self.store)["gender"]).resize((size,size),Image.Resampling.NEAREST)
         except (OSError,ValueError):im=rpg_ui.emblem(2).resize((size,size),Image.Resampling.NEAREST)
         return ImageTk.PhotoImage(im,master=master)
+    def view_decor(self):
+        from omni.art import room_panel,BASE
+        state=character.calculate(self.store,self.day);appearance=decor.load(self.store)
+        owned=decor.unlocked(state.total);active=decor.equipped(appearance,state.total)
+        head=tk.Frame(self.content,bg=BG);head.pack(fill="x")
+        self.label(head,"서재 꾸미기",23,True).pack(side="left")
+        self.button(head,"나의 서재로",lambda:self.show("home"),True).pack(side="right")
+        self.label(self.content,f"성장 {state.total:,}P · 해금 {len(owned)}/{len(decor.ITEMS)} · 배치 {len(active)}/3",10,fg=MUTED).pack(anchor="w",pady=(3,8))
+        split=tk.Frame(self.content,bg=BG);split.pack(fill="both",expand=True)
+        preview=self.card(split,rounded=True,padx=8,pady=8);preview.pack(side="left",fill="both",expand=True,padx=(0,8))
+        self.label(preview,"나의 서재 미리보기",12,True).pack(anchor="w")
+        foot=tk.Frame(preview,bg=PAPER);foot.pack(side="bottom",fill="x")
+        next_item=next((i for i in decor.ITEMS if i.key not in owned),None)
+        self.label(foot,f"다음 보상: {next_item.name} · {next_item.threshold-state.total:,}P 남음" if next_item else "모든 장식 해금 완료",10,True,fg=ACC,wraplength=300,justify="left").pack(anchor="w")
+        if next_item:rpg_ui.PixelMeter(foot,100*state.total/next_item.threshold,PAPER,ACC,SOFT,ui_theme.mix(ACC,"#ffffff",.35)).pack(fill="x",pady=(3,4))
+        self.label(foot,"해금은 현재 성장 P 기준 · 장식은 무료로 교체 가능",9,fg=MUTED,wraplength=300,justify="left").pack(anchor="w")
+        canvas=tk.Canvas(preview,bg=PAPER,highlightthickness=0,height=110);canvas.pack(fill="both",expand=True,pady=6)
+        def draw(e):
+            source=BASE/("room_female_atlas.webp" if appearance["gender"]=="female" else "room_atlas.webp")
+            try:
+                with Image.open(source) as atlas:im=room_panel(atlas,self.phase,self.season,decorations=active)
+                scale=min(e.width/im.width,e.height/im.height);size=tuple(max(1,int(n*scale)) for n in im.size)
+                canvas._photo=ImageTk.PhotoImage(im.resize(size,Image.Resampling.NEAREST),master=canvas)
+                canvas.delete("all");canvas.create_image(e.width/2,e.height/2,image=canvas._photo)
+            except (OSError,ValueError):pass
+        canvas.bind("<Configure>",draw)
+        right=tk.Frame(split,bg=BG,width=316);right.pack(side="right",fill="y");right.pack_propagate(False)
+        self.label(right,"성장 보상 · 책장 장식",12,True).pack(anchor="w")
+        self.label(right,"같은 선반 장식은 하나만 배치됩니다.",9,fg=MUTED).pack(anchor="w",pady=(1,4))
+        for idx,item in enumerate(decor.ITEMS):
+            card=self.card(right,rounded=True,padx=6,pady=3);card.pack(fill="x",pady=2,expand=True)
+            available=item.key in owned;placed=item.key in active
+            icon=tk.Label(card,bg=PAPER,bd=0)
+            icon._photo=ImageTk.PhotoImage(decor.sprite(item.key).resize((40,40),Image.Resampling.NEAREST),master=icon)
+            icon.configure(image=icon._photo);icon.pack(side="left",padx=(0,5))
+            action=self.button(card,"해제" if placed else "배치" if available else "잠김",lambda k=item.key:(decor.toggle(self.store,k,state.total),self.show("decor")),placed)
+            action.configure(style="Accent.TButton" if placed else "Room.TButton",width=5)
+            if not available:action.state(["disabled"])
+            action.pack(side="right")
+            copy=tk.Frame(card,bg=PAPER);copy.pack(side="left",fill="x",expand=True)
+            self.label(copy,item.name,10,True).pack(anchor="w")
+            self.label(copy,f"{item.threshold}P · "+("배치 중" if placed else "해금" if available else f"{item.threshold-state.total}P 남음"),9,fg=ACC if available else MUTED).pack(anchor="w")
+
     def view_character(self):
         state=character.calculate(self.store,self.day)
         title=tk.Frame(self.content,bg=BG);title.pack(fill="x")
         self.label(title,"캐릭터 상태",23,True).pack(side="left")
         self.button(title,"나의 인물도감",lambda:self.show("profile")).pack(side="right")
+        gender=decor.load(self.store)["gender"]
+        def change_gender(value):
+            decor.set_gender(self.store,value);self.show("character")
+        for value in ("female","male"):
+            self.button(title,decor.GENDERS[value],lambda v=value:change_gender(v),gender==value).pack(side="right",padx=(0,4))
         self.label(self.content,"실제 기록에서 성장하는 나의 아바타 · 기존 OMNI 레벨과 별개",10,fg=MUTED).pack(anchor="w",pady=(3,8))
         split=tk.Frame(self.content,bg=BG);split.pack(fill="both",expand=True)
         left=self.card(split,rounded=True,padx=9,pady=8);left.pack(side="left",fill="y",padx=(0,8));left.configure(width=242);left.pack_propagate(False)
@@ -700,7 +754,7 @@ class Omni(tk.Tk,CloudUI):
         state=life.load(self.store)["profile"];k,g,n,lv,xp=self.store.stats()
         hero=self.card(self.content,rounded=True,padx=12,pady=10);hero.pack(fill="x",pady=(0,8))
         crest=tk.Label(hero,bg=PAPER,bd=0)
-        crest._photo=ImageTk.PhotoImage(rpg_ui.emblem(1),master=crest);crest.configure(image=crest._photo)
+        crest._photo=self.character_portrait(character.calculate(self.store,self.day).rank,48,crest);crest.configure(image=crest._photo)
         crest.pack(side="left",padx=(0,12))
         buttons=tk.Frame(hero,bg=PAPER);buttons.pack(side="right")
         self.button(buttons,"프로필 수정",self.edit_life_profile,True).pack(fill="x",pady=2)

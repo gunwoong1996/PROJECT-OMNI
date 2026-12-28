@@ -8,7 +8,7 @@ from PIL import Image, ImageTk, ImageEnhance
 from .core import CATEGORIES
 from .room import draw_room
 from .season_art import layer
-from . import room_animation
+from . import room_animation, decor
 from functools import lru_cache
 
 BASE = Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent.parent)) / "assets"
@@ -24,16 +24,17 @@ def retriever(phase):
     factor={"아침":1.0,"낮":1.03,"저녁":.84,"밤":.65}.get(phase,1)
     return ImageEnhance.Brightness(dog).enhance(factor)
 
-def room_panel(atlas,phase,season="여름",include_dog=True):
+def room_panel(atlas,phase,season="여름",include_dog=True,decorations=()):
     ix,iy=PHASES.get(phase,(1,1));aw,ah=atlas.size
     panel=atlas.crop((ix*aw//2,iy*ah//2,(ix+1)*aw//2,(iy+1)*ah//2)).convert("RGBA")
     if season!="여름":panel.alpha_composite(layer(season,phase),(250,0))
+    decor.decorate(panel,decorations,phase)
     dog=retriever(phase)
     if include_dog and dog is not None:
         panel.alpha_composite(dog,DOG_POSITION)
     return panel
 
-ROOM_HOTSPOTS=((.36,.67,"책상","learn"),(.76,.42,"망원경","map"),(.16,.37,"책장","library"),(.88,.66,"진열장","collection"),(.79,.83,"선물","gift"))
+ROOM_HOTSPOTS=((.36,.67,"오늘의 지식","learn"),(.76,.42,"망원경","map"),(.16,.37,"책장","library"),(.88,.66,"진열장","collection"),(.79,.83,"선물","gift"))
 HOT_RADIUS=12
 
 def room_hotspot_at(hotspots,x,y):
@@ -43,9 +44,10 @@ def room_hotspot_at(hotspots,x,y):
                 if abs(x-hx)<=HOT_RADIUS and abs(y-hy)<=HOT_RADIUS]
     return min(candidates)[1] if candidates else None
 
-def room_image(canvas,phase,has_gift,callback,season="여름",animated=True,weather_code=lambda:None):
+def room_image(canvas,phase,has_gift,callback,season="여름",animated=True,weather_code=lambda:None,gender="male",decorations=()):
     """Keep the original aspect ratio; use stable canvas-level pointer events."""
-    source=BASE/"room_atlas.webp"
+    source=BASE/("room_female_atlas.webp" if gender=="female" else "room_atlas.webp")
+    if not source.is_file():source=BASE/"room_atlas.webp"
     previous=getattr(canvas,"_omni_animator",None)
     if previous is not None:previous.stop()
     canvas._omni_animator=None
@@ -65,9 +67,10 @@ def room_image(canvas,phase,has_gift,callback,season="여름",animated=True,weat
     if not source.is_file():
         return draw_room(canvas,phase,has_gift,callback,season)
     try:
-        if not hasattr(canvas,"_omni_atlas"):
+        if getattr(canvas,"_omni_atlas_source",None)!=source:
             with Image.open(source) as im:canvas._omni_atlas=im.convert("RGB")
-        panel=room_panel(canvas._omni_atlas,phase,season)
+            canvas._omni_atlas_source=source
+        panel=room_panel(canvas._omni_atlas,phase,season,decorations=decorations)
         w,h=max(1,canvas.winfo_width()),max(1,canvas.winfo_height())
         scale=min(w/panel.width,h/panel.height)
         size=(max(1,int(panel.width*scale)),max(1,int(panel.height*scale)))
@@ -102,8 +105,9 @@ def room_image(canvas,phase,has_gift,callback,season="여름",animated=True,weat
             canvas.configure(cursor="hand2")
             mark,label=markers[target];canvas.itemconfigure(mark,fill="#6f5835")
             hx,hy=canvas._omni_hotspots[target]
-            center=max(42,min(w-42,hx));yy=hy-25 if hy>38 else hy+26
-            canvas.coords(tip_bg,center-39,yy-11,center+39,yy+11)
+            half=53 if target=="learn" else 39
+            center=max(half+3,min(w-half-3,hx));yy=hy-25 if hy>38 else hy+26
+            canvas.coords(tip_bg,center-half,yy-11,center+half,yy+11)
             canvas.coords(tip_text,center,yy)
             canvas.itemconfigure(tip_text,text=label)
             canvas.itemconfigure("hot-tip",state="normal")
@@ -117,7 +121,7 @@ def room_image(canvas,phase,has_gift,callback,season="여름",animated=True,weat
                 return "break"
         canvas._omni_room_bindings={event:canvas.bind(event,handler) for event,handler in (("<Motion>",motion),("<Leave>",lambda e:hover(None)),("<Button-1>",click))}
         if animated:
-            base=room_panel(canvas._omni_atlas,phase,season,include_dog=False)
+            base=room_panel(canvas._omni_atlas,phase,season,include_dog=False,decorations=decorations)
             canvas._omni_animator=room_animation.Controller(canvas,room_animation.Scene(base,retriever(phase),phase,has_gift),size,image_item,weather_code)
     except (OSError,ValueError):draw_room(canvas,phase,has_gift,callback,season)
 
