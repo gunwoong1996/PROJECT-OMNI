@@ -207,6 +207,9 @@ class GameUiTests(unittest.TestCase):
                 self.assertTrue(any(isinstance(v,tk.Label) and "성장 지표" in v.cget("text") for v in descendants(w.content)))
                 self.assertLessEqual(w.footer.winfo_rooty()+w.footer.winfo_height(),w.winfo_rooty()+w.winfo_height())
                 self.assertGreater(w.footer.winfo_height(),12)
+                visible_meters=[v for v in descendants(w.content) if getattr(v,"_omni_meter",False)]
+                self.assertEqual(len(visible_meters),7)
+                self.assertTrue(all(v.winfo_ismapped() and v.winfo_height()>=13 and v.winfo_rooty()+v.winfo_height()<=w.footer.winfo_rooty() for v in visible_meters))
                 next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="프로필 수정").invoke();w.update()
                 dialog=next(v for v in w.winfo_children() if isinstance(v,tk.Toplevel))
                 entries=[v for v in descendants(dialog) if isinstance(v,ttk.Entry)]
