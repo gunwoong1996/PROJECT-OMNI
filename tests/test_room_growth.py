@@ -9,6 +9,9 @@ class RoomGrowthTests(unittest.TestCase):
             try:
                 day="2026-12-28";a.sync(day);decor.set_gender(a,"female");companion.rename(a,"구름")
                 decor.toggle(a,"books",800);decor.toggle(a,"plant",800)
+                decor.toggle(a,"globe",800)
+                self.assertEqual(room_growth.plan(decor.load(a),800),{"books":(187,146),"plant":(187,190),"globe":(187,231)})
+                decor.toggle(a,"globe",800)
                 old=cloud_state.snapshot(a);stats=a.stats()
                 self.assertEqual(room_growth.plan(decor.load(a),800),{"books":(187,146),"plant":(187,190)})
                 self.assertEqual(room_growth.move(a,"books",201,284,800),(201,284))

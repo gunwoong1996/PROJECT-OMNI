@@ -34,7 +34,9 @@ def set_outfit(store,key,total):
     if key not in OUTFITS or total<OUTFITS[key][1]:raise ValueError("아직 해금되지 않은 의상입니다.")
     a=decor.load(store);d=a.get("room_growth",empty());d["outfit"]=key;a["room_growth"]=d;decor.save(store,a)
 
-def clash(a,b):return abs(a[0]-b[0])<42 and abs(a[1]-b[1])<42
+# 42px sprites include transparent padding. Retain the original 41px
+# spacing between the middle and lower shelf without an apparent overlap.
+def clash(a,b):return abs(a[0]-b[0])<40 and abs(a[1]-b[1])<40
 def plan(appearance,total):
     from . import decor
     positions=appearance.get("room_growth",empty())["positions"]
