@@ -51,6 +51,9 @@ def main():
                         ImageGrab.grab(bbox=(x,y,x+w.winfo_width(),y+w.winfo_height())).save(out/(name+"-motion.png"))
                 im.save(out/(name+".png"))
                 print(name,im.size)
+            snap("world-map","world_map")
+            for space in ("world_library","world_observatory","world_training","world_museum","world_archive"):
+                snap(space,space)
             snap("home-night","home")
             snap("home-day","home","낮")
             snap("profile","profile")

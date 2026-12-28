@@ -34,7 +34,34 @@ class GameUiTests(unittest.TestCase):
                 self.assertTrue(w._omni_button_skins)
                 self.assertTrue(w._omni_icons)
                 self.assertTrue(w._omni_card_corners)
-                from omni import navigation,life
+                from omni import navigation,life,world
+                self.assertTrue(world.spatial(w.store))
+                self.assertEqual(set(w.nav_widgets),set(world.NAV_KEYS)|{"world_map","settings"})
+                world_errors=[];w.report_callback_exception=lambda *args:world_errors.append(args)
+                w.show("world_map");w.update()
+                self.assertIsNotNone(w.world_scene.photo)
+                self.assertEqual(set(w.world_scene.hotspots),set(world.NAV_KEYS))
+                for key in world.NAV_KEYS:
+                    w.show("world_map");w.update()
+                    sc=w.world_scene;hx,hy=map(round,sc.hotspots[key]);sc.event_generate("<Motion>",x=hx,y=hy)
+                    self.assertEqual(sc.hover,key)
+                    sc.event_generate("<Button-1>",x=hx,y=hy);w.update()
+                    self.assertEqual(w.page,key)
+                    if key=="home":continue
+                    self.assertIsNotNone(w.world_scene.photo)
+                    for action in world.BY_KEY[key].actions:
+                        w.show(key);w.update()
+                        sc=w.world_scene;hx,hy=map(round,sc.hotspots[action.page]);items=len(sc.find_all())
+                        for dx in (0,4,20,0):
+                            sc.event_generate("<Motion>",x=hx+dx,y=hy)
+                        self.assertEqual(len(sc.find_all()),items)
+                        sc.event_generate("<Button-1>",x=hx,y=hy);w.update()
+                        self.assertEqual(w.page,action.page)
+                        self.assertTrue(w.travel_back.winfo_ismapped())
+                        w.return_to_space();w.update();self.assertEqual(w.page,key)
+                self.assertFalse(world_errors,world_errors)
+                w.show("home");w.update()
+                w.store.set("world_navigation","0");w.show("home");w.update()
                 self.assertEqual(navigation.mode(w.store),"grouped")
                 self.assertIn("real",w.nav_headers)
                 self.assertGreater(w.nav_mode_button.winfo_rooty(),w.nav_headers["settings"].winfo_rooty())

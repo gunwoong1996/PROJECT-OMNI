@@ -12,8 +12,8 @@ from urllib.parse import urlencode
 from omni import core, ai, chatgpt, local_ai, provider, updater, __version__
 from omni.art import room_image, galaxy
 from omni import knowledge_art, collectible_art, weather, knowledge, sources
-from PIL import ImageTk
-from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio
+from PIL import Image, ImageTk
+from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio, world
 from omni.cloud_ui import CloudUI
 
 FONT="Malgun Gothic"
@@ -107,6 +107,9 @@ class Omni(tk.Tk,CloudUI):
         self.main=tk.Frame(self.shell,bg=BG);self.main.pack(side="left",fill="both",expand=True)
         self.header=tk.Frame(self.main,bg=BG,padx=25,pady=9);self.header.pack(fill="x")
         self.header_title=self.label(self.header,"나의 방",13,True,fg=MUTED);self.header_title.pack(side="left")
+        self.travel_back=self.label(self.header,"",10,True,fg=ACC,cursor="hand2",padx=9)
+        self.travel_back.bind("<Button-1>",lambda e:self.return_to_space())
+        self.travel_back.bind("<Return>",lambda e:self.return_to_space());self.travel_back.configure(takefocus=True)
         clockbox=tk.Frame(self.header,bg=BG);clockbox.pack(side="right")
         self.label(clockbox,textvariable=self.time_label,size=18,bold=True,family=DISPLAY_FONT).pack(anchor="e")
         self.label(clockbox,textvariable=self.date_label,size=9,fg=MUTED).pack(anchor="e")
@@ -119,6 +122,7 @@ class Omni(tk.Tk,CloudUI):
         self.content.pack(fill="both",expand=True)
         self.refresh_nav()
     def refresh_nav(self):
+        if world.spatial(self.store):return self.refresh_world_nav()
         old_canvas=getattr(self,"nav_canvas",None)
         offset=old_canvas.yview()[0] if old_canvas is not None and old_canvas.winfo_exists() else 0
         for child in self.nav.winfo_children():child.destroy()
@@ -127,8 +131,10 @@ class Omni(tk.Tk,CloudUI):
         self.label(self.nav,"작은 방, 무한한 우주",9,bg=NAV,fg="#A9B5C7").pack(anchor="w",pady=(2,7))
         grouped=navigation.mode(self.store)=="grouped"
         def switch():
-            self.store.set("nav_mode","free" if grouped else "grouped");self.refresh_nav()
-        mode=self.label(self.nav,"그룹형  ⇄  자유 순서" if grouped else "자유 순서  ⇄  그룹형",9,True,bg="#29374B",fg="#E6C898",cursor="hand2",pady=5)
+            if grouped:self.store.set("nav_mode","free")
+            else:self.store.set("world_navigation","1")
+            self.refresh_nav()
+        mode=self.label(self.nav,"그룹형  →  자유 순서" if grouped else "자유 순서  →  공간 탐험",9,True,bg="#29374B",fg="#E6C898",cursor="hand2",pady=5)
         mode.bind("<Button-1>",lambda e:switch());self.nav_mode_button=mode
         mode.configure(takefocus=True);mode.bind("<Return>",lambda e:switch())
         self.label(self.nav,"PROJECT : OMNI  v."+__version__,9,bg=NAV,fg="#8E9BAD").pack(side="bottom",anchor="w")
@@ -228,6 +234,76 @@ class Omni(tk.Tk,CloudUI):
             top=selected.winfo_y();view=canvas.yview()
             if top/height<view[0] or (top+selected.winfo_height())/height>view[1]:
                 canvas.yview_moveto(max(0,(top-30)/height))
+    def refresh_world_nav(self):
+        for child in self.nav.winfo_children():child.destroy()
+        self.nav.configure(bg=NAV)
+        self.label(self.nav,"✦  OMNI",24,True,bg=NAV,fg="#D4B483",family=DISPLAY_FONT).pack(anchor="w")
+        self.label(self.nav,"작은 방, 무한한 우주",9,bg=NAV,fg="#A9B5C7").pack(anchor="w",pady=(2,14))
+        self.label(self.nav,"PROJECT : OMNI  v."+__version__,9,bg=NAV,fg="#8E9BAD").pack(side="bottom",anchor="w")
+        self.label(self.nav,textvariable=self.cloud_mode_var,size=9,bg=NAV,fg="#C8D1DF",wraplength=184,justify="left").pack(side="bottom",anchor="w",pady=(2,0))
+        def legacy():
+            self.store.set("world_navigation","0");self.store.set("nav_mode","grouped");self.refresh_nav()
+        mode=self.label(self.nav,"공간 탐험  →  그룹형",9,True,bg="#29374B",fg="#E6C898",cursor="hand2",pady=5)
+        mode.pack(side="bottom",fill="x",pady=(5,6));mode.configure(takefocus=True)
+        mode.bind("<Button-1>",lambda e:legacy());mode.bind("<Return>",lambda e:legacy());self.nav_mode_button=mode
+        self.label(self.nav,"공간을 끌어서 순서 변경",8,bg=NAV,fg="#8E9BAD").pack(side="bottom",anchor="w",pady=2)
+        outer=tk.Frame(self.nav,bg=NAV);outer.pack(fill="both",expand=True)
+        canvas=tk.Canvas(outer,bg=NAV,bd=0,highlightthickness=0);canvas.pack(side="left",fill="both",expand=True)
+        self.nav_canvas=canvas
+        self.nav_list=tk.Frame(canvas,bg=NAV);inside=canvas.create_window(0,0,anchor="nw",window=self.nav_list)
+        canvas.bind("<Configure>",lambda e:canvas.itemconfigure(inside,width=e.width))
+        self.nav_list.bind("<Configure>",lambda e:canvas.configure(scrollregion=canvas.bbox("all")))
+        active=world.destination(self.page);keys=world.order(self.store);widgets={};drag={}
+        def wheel(e):canvas.yview_scroll(-1 if e.delta>0 else 1,"units");return "break"
+        def release(e,key):
+            if drag.get("key")!=key:return
+            if abs(e.y_root-drag["y"])<7:self.show(key);return
+            if key not in keys:return
+            target=next((k for k in keys if widgets[k].winfo_rooty()<=e.y_root<widgets[k].winfo_rooty()+widgets[k].winfo_height()),None)
+            if target and target!=key:
+                self.store.set("world_order",json.dumps(navigation.move(keys,key,target)));self.refresh_nav()
+        def item(key,title,icon):
+            selected=active==key or self.page==key
+            bg="#29394F" if selected else NAV;fg="#F2D7A3" if selected else "#CFD9E6"
+            w=self.label(self.nav_list,"  "+title,11,selected,bg=bg,fg=fg,image=ui_theme.icon(self,icon,fg,20),compound="left",
+                         anchor="w",padx=8,pady=10,cursor="hand2",highlightthickness=1,highlightbackground="#AE905F" if selected else NAV)
+            w.pack(fill="x",pady=2);widgets[key]=w
+            w.bind("<Button-1>",lambda e:drag.update(key=key,y=e.y_root));w.bind("<ButtonRelease-1>",lambda e:release(e,key))
+            w.configure(takefocus=True);w.bind("<Return>",lambda e:self.show(key));w.bind("<space>",lambda e:self.show(key))
+            w.bind("<Enter>",lambda e:w.configure(bg="#334258"));w.bind("<Leave>",lambda e:w.configure(bg=bg));w.bind("<MouseWheel>",wheel)
+        item("world_map","세계 지도","map")
+        for key in keys:
+            space=world.BY_KEY[key];item(key,space.title,space.icon)
+        item("settings","설정","settings")
+        self.nav_widgets=widgets;self.nav_headers=widgets
+        self._nav_auto_expand=False;self._nav_scroll_to_page=False
+        canvas.bind("<MouseWheel>",wheel);self.nav_list.bind("<MouseWheel>",wheel)
+    def return_to_space(self):
+        dest=world.destination(self.page)
+        if self.page=="home":self.show("world_map")
+        elif dest and dest!=self.page:self.show(dest)
+    def view_world_map(self):
+        self.heading("OMNI 세계 지도","방문할 건물의 빛나는 표식을 선택해 보세요.")
+        bar=tk.Frame(self.content,bg=BG);bar.pack(side="bottom",fill="x",pady=(6,0))
+        for col in range(3):bar.columnconfigure(col,weight=1,uniform="map")
+        for idx,key in enumerate(world.order(self.store)):
+            space=world.BY_KEY[key]
+            btn=self.button(bar,space.title,lambda k=key:self.show(k))
+            btn.configure(image=ui_theme.icon(self,space.icon,INK,16),compound="left")
+            btn.grid(row=idx//3,column=idx%3,sticky="ew",padx=3,pady=2)
+        self.world_scene=world.Scene(self.content,world.MAP,self.show,self.phase,FONT)
+        self.world_scene.pack(fill="both",expand=True)
+    def view_space(self,key):
+        space=world.BY_KEY[key];status=world.page_status(self.store,self.day)
+        self.heading(space.title,"빛나는 표식을 클릭하거나 아래에서 상호작용할 대상을 선택하세요.")
+        bar=tk.Frame(self.content,bg=BG);bar.pack(side="bottom",fill="x",pady=(7,0))
+        for idx,action in enumerate(space.actions):
+            bar.columnconfigure(idx,weight=1,uniform="action")
+            card=self.card(bar,rounded=True,padx=5,pady=4);card.grid(row=0,column=idx,sticky="nsew",padx=3)
+            self.label(card,status[action.page],9,fg=MUTED).pack(anchor="center")
+            button=self.button(card,action.label,lambda p=action.page:self.show(p),True);button.configure(width=1);button.pack(fill="x")
+        scene=world.Scene(self.content,space,self.show,self.phase,FONT);scene.pack(fill="both",expand=True)
+        self.world_scene=scene
     def recolor(self):
         self.apply_palette();self.styles()
         for w in (self.shell,self.main,self.header,self.content):w.configure(bg=BG)
@@ -250,7 +326,7 @@ class Omni(tk.Tk,CloudUI):
         if day_changed:
             self.store.sync(day);self.store.prepare_review(day)
         if changed:
-            if self.page in ("home","growth","learn","gift","map","review","profile","activity"):
+            if self.page in ("home","growth","learn","gift","map","review","profile","activity","world_map") or self.page in world.BY_KEY:
                 self.show(self.page)
             if day_changed:self.auto()
         self.cloud_tick()
@@ -279,10 +355,19 @@ class Omni(tk.Tk,CloudUI):
         self.dismiss_reward()
         if self.cloud_pending and page!="settings":page="settings"
         self.page=page;self.recolor();self._nav_auto_expand=True;self._nav_scroll_to_page=True
-        self.header_title.configure(text=next((title for key,_,title in NAV_ITEMS if key==page),"OMNI"))
+        name=world.BY_KEY[page].title if page in world.BY_KEY and page!="home" else "세계 지도" if page=="world_map" else next((title for key,_,title in NAV_ITEMS if key==page),"OMNI")
+        self.header_title.configure(text=name)
+        dest=world.destination(page)
+        if dest and dest!=page:
+            self.travel_back.configure(text="‹ "+world.BY_KEY[dest].title,fg=ACC)
+            self.travel_back.pack(side="left",padx=(6,0))
+        elif page=="home":
+            self.travel_back.configure(text="세계 지도 ›",fg=ACC);self.travel_back.pack(side="left",padx=(6,0))
+        else:self.travel_back.pack_forget()
         self.refresh_nav()
         for child in self.content.winfo_children():child.destroy()
-        getattr(self,"view_"+page)()
+        if page in world.BY_KEY and page!="home":self.view_space(page)
+        else:getattr(self,"view_"+page)()
     def dismiss_reward(self):
         job=getattr(self,"_reward_job",None)
         if job is not None:
@@ -1676,7 +1761,7 @@ class Omni(tk.Tk,CloudUI):
                             for r in new_rows:self.store.save_sources(r["id"],extras[0],"최신 연구 생성 참고 후보")
                         elif new_rows:self.fetch_sources(new_rows)
                         self.status.set(f"{result.backend} · 새로운 콘텐츠가 도착했습니다. "+result.warning+(" · "+chatgpt.storage_error() if chatgpt.storage_error() else ""))
-                        if self.page in ("home","growth","learn","gift"):self.show(self.page)
+                        if self.page in ("home","growth","learn","gift","world_map") or self.page in world.BY_KEY:self.show(self.page)
                     except (sqlite3.IntegrityError,ValueError) as e:result.error="중복 또는 잘못된 콘텐츠입니다. 다시 생성해 주세요. "+str(e)
                 if result.error:
                     self.generation_diagnostic=(result.warning+" "+result.error).strip()
