@@ -280,13 +280,16 @@ class Omni(tk.Tk,CloudUI):
         canvas.bind("<MouseWheel>",wheel);self.nav_list.bind("<MouseWheel>",wheel)
     def return_to_space(self):
         dest=world.destination(self.page)
-        if self.page=="home":self.show("world_map")
+        if self.page in world.BY_KEY:self.show("world_map")
         elif dest and dest!=self.page:self.show(dest)
     def view_world_map(self):
         head=tk.Frame(self.content,bg=BG);head.pack(fill="x")
         self.label(head,"별빛 마을",23,True).pack(side="left")
         self.button(head,"오늘의 사건",lambda:self.show("daily_event"),True).pack(side="right")
-        self.label(self.content,"방문할 건물의 빛나는 표식을 선택해 보세요.",10,fg=MUTED).pack(anchor="w",pady=(3,8))
+        hints=tk.Frame(self.content,bg=BG);hints.pack(fill="x",pady=(3,8))
+        self.label(hints,"WASD / 방향키 · 길 클릭 이동 · E 입장",10,fg=MUTED).pack(side="left")
+        status=tk.StringVar(value="길을 따라 탐험")
+        self.label(hints,textvariable=status,size=10,bold=True,fg=ACC).pack(side="right")
         bar=tk.Frame(self.content,bg=BG);bar.pack(side="bottom",fill="x",pady=(6,0))
         for col in range(3):bar.columnconfigure(col,weight=1,uniform="map")
         for idx,key in enumerate(world.order(self.store)):
@@ -294,8 +297,11 @@ class Omni(tk.Tk,CloudUI):
             btn=self.button(bar,space.title,lambda k=key:self.show(k))
             btn.configure(image=ui_theme.icon(self,space.icon,INK,16),compound="left")
             btn.grid(row=idx//3,column=idx%3,sticky="ew",padx=3,pady=2)
-        self.world_scene=world.Scene(self.content,world.MAP,self.show,self.phase,FONT)
-        self.world_scene.pack(fill="both",expand=True)
+        appearance=decor.load(self.store);rank=character.calculate(self.store,self.day).rank
+        self.world_scene=world.VillageScene(self.content,self.show,self.phase,FONT,
+            gender=appearance["gender"],rank=rank,start=getattr(self,"_village_node","home"),status=status.set,
+            remember=lambda node:setattr(self,"_village_node",node),animated=self.store.get("room_animation","1")!="0")
+        self.world_scene.pack(fill="both",expand=True);self.world_scene.focus_set()
     def view_space(self,key):
         space=world.BY_KEY[key];status=world.page_status(self.store,self.day)
         if key=="world_training":
@@ -362,6 +368,8 @@ class Omni(tk.Tk,CloudUI):
     def show(self,page):
         self.dismiss_reward()
         if self.cloud_pending and page!="settings":page="settings"
+        previous=getattr(self,"page",None)
+        if page=="world_map" and previous in world.BY_KEY:self._village_node=previous
         self.page=page;self.recolor();self._nav_auto_expand=True;self._nav_scroll_to_page=True
         name=world.BY_KEY[page].title if page in world.BY_KEY and page!="home" else "별빛 마을" if page=="world_map" else "캐릭터 상태" if page=="character" else "서재 꾸미기" if page=="decor" else "오늘의 사건" if page=="daily_event" else "사건 수집록" if page=="event_journal" else next((title for key,_,title in NAV_ITEMS if key==page),"OMNI")
         self.header_title.configure(text=name)
@@ -369,7 +377,7 @@ class Omni(tk.Tk,CloudUI):
         if dest and dest!=page:
             self.travel_back.configure(text="‹ "+world.BY_KEY[dest].title,fg=ACC)
             self.travel_back.pack(side="left",padx=(6,0))
-        elif page=="home":
+        elif page in world.BY_KEY:
             self.travel_back.configure(text="별빛 마을 ›",fg=ACC);self.travel_back.pack(side="left",padx=(6,0))
         else:self.travel_back.pack_forget()
         self.refresh_nav()

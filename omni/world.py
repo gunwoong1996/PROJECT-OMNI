@@ -4,9 +4,11 @@ from functools import lru_cache
 from pathlib import Path
 import json
 import sys
+import time
+import math
 import tkinter as tk
 from PIL import Image, ImageTk
-from . import life, life_expansion, life_story
+from . import life, life_expansion, life_story, village
 
 ASSETS=Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent.parent))/"assets"
 
@@ -92,12 +94,13 @@ class Scene(tk.Canvas):
         self.bind("<Configure>",self.draw)
         self.bind("<Motion>",self.motion);self.bind("<Leave>",lambda e:self.highlight(None))
         self.bind("<Button-1>",self.click)
+    def get_artwork(self):return artwork(self.space.key,self.phase)
     def draw(self,event=None):
         w,h=max(1,self.winfo_width()),max(1,self.winfo_height())
         self.delete("all");self.hotspots={};self.labels={};self.markers={};self.hover=None
         self.configure(cursor="")
         try:
-            im=artwork(self.space.key,self.phase)
+            im=self.get_artwork()
             scale=min(w/im.width,h/im.height)
             size=(max(1,int(im.width*scale)),max(1,int(im.height*scale)))
             self.photo=ImageTk.PhotoImage(im.resize(size,Image.Resampling.NEAREST),master=self)
@@ -107,6 +110,7 @@ class Scene(tk.Canvas):
             # Keyboard-visible action buttons remain available even if artwork is missing.
             x,y=0,0;size=(w,h)
             self.create_text(w/2,h*.12,text=self.space.title,fill="#d4b483",font=(self.font,16,"bold"))
+        self.view_rect=(x,y,size[0],size[1])
         for action in self.space.actions:
             px,py=x+size[0]*action.x,y+size[1]*action.y
             self.hotspots[action.page]=(px,py)
@@ -130,3 +134,134 @@ class Scene(tk.Canvas):
     def click(self,e):
         target=self.target_at(e.x,e.y)
         if target:self.callback(target)
+
+
+class VillageScene(Scene):
+    """A local walking layer over the original illustrated map.
+
+    One timer, fixed canvas items and widget-local key events. No global
+    key bindings, nested event loops, fullscreen capture, or state writes.
+    """
+    KEYS={"left":(-1,0),"a":(-1,0),"right":(1,0),"d":(1,0),"up":(0,-1),"w":(0,-1),"down":(0,1),"s":(0,1)}
+    def __init__(self,parent,callback,phase="밤",font="Malgun Gothic",gender="male",rank=0,start="home",status=None,remember=None,animated=True):
+        super().__init__(parent,MAP,callback,phase,font)
+        self.walker=village.Walker(start);self.gender=gender;self.rank=rank
+        self.status=status or (lambda text:None);self.remember=remember or (lambda node:None)
+        self.animated=animated;self.held_keys=set();self.destination=None;self.sprite_photos={}
+        self._job=None;self._closed=False;self._last=time.monotonic();self._last_node=None;self._last_caption=None
+        self._sprite_item=None;self._sprite_key=None
+        self.configure(takefocus=True)
+        self.bind("<KeyPress>",self.key_press);self.bind("<KeyRelease>",self.key_release)
+        self.bind("<FocusOut>",self.unfocus);self.bind("<Destroy>",self.destroyed,add="+")
+        self._job=self.after(35,self.tick)
+    def get_artwork(self):return village.tint(artwork(self.space.key,self.phase),self.phase)
+    def map_point(self,point):
+        x,y,w,h=self.view_rect
+        return x+point[0]*w/village.WIDTH,y+point[1]*h/village.HEIGHT
+    def logical_point(self,x,y):
+        ox,oy,w,h=self.view_rect
+        return (x-ox)*village.WIDTH/w,(y-oy)*village.HEIGHT/h
+    def draw(self,event=None):
+        super().draw(event)
+        self.sprite_photos={};self._sprite_key=None
+        # Ambient objects and travel ring are allocated only on resize.
+        self._lights=[self.create_oval(0,0,0,0,outline="",fill="#f4db99",state="hidden") for _ in range(5)]
+        self._petals=[self.create_rectangle(0,0,0,0,outline="",fill="#f5c0ce",state="hidden") for _ in range(6)]
+        self._ripples=[self.create_line(0,0,0,0,fill="#b3dce8",width=1,state="hidden") for _ in range(3)]
+        self._ring=self.create_oval(0,0,0,0,outline="#f3d390",width=2,state="hidden")
+        self._shadow=self.create_oval(0,0,0,0,fill="#2b2730",outline="")
+        self._sprite_item=self.create_image(0,0,anchor="s")
+        self._hint_bg=self.create_rectangle(0,0,0,0,fill="#25313b",outline="#edcf96",state="hidden")
+        self._hint=self.create_text(0,0,text="E",font=(self.font,8,"bold"),fill="#ffdf9f",state="hidden")
+        self.paint()
+    def paint(self):
+        if self._sprite_item is None:return
+        px,py=self.map_point(self.walker.position)
+        _,_,w,h=self.view_rect;scale=min(w/village.WIDTH,h/village.HEIGHT)
+        # Remain legible even at the minimum supported window size.
+        height=max(24,round(40*scale));width=max(18,round(height*24/32))
+        f=1+int(self.walker.walked/8)%2 if self.walker.moving else 0
+        key=(self.walker.facing,f,width,height)
+        if self._sprite_key!=key:
+            if key not in self.sprite_photos:
+                im=village.sprite(self.gender,self.rank,key[0],key[1]).resize((width,height),Image.Resampling.NEAREST)
+                self.sprite_photos[key]=ImageTk.PhotoImage(im,master=self)
+            self.itemconfigure(self._sprite_item,image=self.sprite_photos[key]);self._sprite_key=key
+        self.coords(self._shadow,px-width*.32,py-4,px+width*.32,py+2)
+        self.coords(self._sprite_item,px,py)
+        door=self.walker.near_door
+        if door:
+            hx=px+width*.65+8;hy=py-height*.42
+            self.coords(self._hint_bg,hx-9,hy-7,hx+9,hy+7)
+            self.coords(self._hint,hx,hy)
+            self.itemconfigure(self._hint_bg,state="normal");self.itemconfigure(self._hint,state="normal")
+            caption="E · "+BY_KEY[door].title+" 입장"
+        else:
+            self.itemconfigure(self._hint_bg,state="hidden");self.itemconfigure(self._hint,state="hidden")
+            caption="이동 중" if self.walker.moving else "길을 따라 탐험"
+        if caption!=self._last_caption:self.status(caption);self._last_caption=caption
+        if self.walker.node!=self._last_node:
+            self._last_node=self.walker.node;self.remember(self._last_node)
+        if self.destination and self.walker.automatic:
+            xx,yy=self.map_point(village.NODES[self.destination]);r=max(4,6*scale)
+            self.coords(self._ring,xx-r,yy-r,xx+r,yy+r);self.itemconfigure(self._ring,state="normal")
+        else:
+            self.destination=None;self.itemconfigure(self._ring,state="hidden")
+        if self.animated:self.ambient(time.monotonic())
+    def ambient(self,t):
+        # Glints, falling petals and river ripples use stable, bounded items.
+        for i,(xx,yy) in enumerate(((272,250),(427,221),(211,322),(57,222),(338,243))):
+            x,y=self.map_point((xx,yy));r=1+max(0,math.sin(t*2.0+i*1.3))*1.7
+            self.coords(self._lights[i],x-r,y-r,x+r,y+r)
+            self.itemconfigure(self._lights[i],state="normal",fill="#fff0b5" if math.sin(t*2+i)>0 else "#d9ae6a")
+        for i in range(len(self._petals)):
+            q=(t*(9+i%2*2)+i*17)%86
+            x,y=self.map_point((302+i*11+math.sin(q*.08+i)*9,179+q))
+            self.coords(self._petals[i],x,y,x+2,y+1)
+            self.itemconfigure(self._petals[i],state="normal" if q<78 else "hidden")
+        for i in range(len(self._ripples)):
+            q=(t*11+i*31)%86;x,y=self.map_point((351+q*1.55,391+q*.50))
+            self.coords(self._ripples[i],x,y,x+5+math.sin(t+i)*2,y)
+            self.itemconfigure(self._ripples[i],state="normal")
+    def tick(self):
+        if self._closed:return
+        t=time.monotonic();dt=min(.12,t-self._last);self._last=t
+        dx=sum(self.KEYS[k][0] for k in self.held_keys);dy=sum(self.KEYS[k][1] for k in self.held_keys)
+        self.walker.step(dt,(dx,dy) if dx or dy else None)
+        self.paint();self._job=self.after(35,self.tick)
+    def key_press(self,event):
+        key=event.keysym.lower()
+        if key in self.KEYS:
+            self.held_keys.add(key);self.walker.cancel_route();self.destination=None
+            return "break"
+        if key in ("e","return","space"):
+            target=self.walker.near_door
+            if target:self.callback(target)
+            return "break"
+        if key=="escape":
+            self.held_keys.clear();self.walker.cancel_route();self.destination=None;self.paint()
+            return "break"
+    def key_release(self,event):
+        key=event.keysym.lower()
+        if key in self.KEYS:self.held_keys.discard(key);return "break"
+    def unfocus(self,event=None):
+        self.held_keys.clear();self.walker.cancel_route();self.destination=None
+    def destroyed(self,event):
+        if event.widget is not self:return
+        self._closed=True;self.held_keys.clear()
+        if self._job is not None:
+            try:self.after_cancel(self._job)
+            except tk.TclError:pass
+        self._job=None
+    def click(self,event):
+        target=self.target_at(event.x,event.y)
+        if target:
+            self.callback(target);return
+        self.focus_set()
+        if not hasattr(self,"view_rect"):return
+        point=self.logical_point(event.x,event.y)
+        if not (0<=point[0]<=village.WIDTH and 0<=point[1]<=village.HEIGHT):return
+        goal=village.nearest(point)
+        # Clicking the nearby path starts a walk; scenery is not passable.
+        if village.distance(point,village.NODES[goal])<=33:
+            self.held_keys.clear();self.destination=goal;self.walker.go(goal);self.paint()

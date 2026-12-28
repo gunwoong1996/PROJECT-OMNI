@@ -8,7 +8,7 @@ from datetime import date,timedelta
 from PIL import ImageGrab
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import app
-from omni import core,life,life_expansion,life_story,decor,character,daily_event
+from omni import core,life,life_expansion,life_story,decor,character,daily_event,village
 
 def main():
     out=Path("ui-preview");out.mkdir(exist_ok=True)
@@ -52,6 +52,12 @@ def main():
                 im.save(out/(name+".png"))
                 print(name,im.size)
             snap("world-map","world_map")
+            # The walk screenshot uses the live timer and click route, not a fabricated frame.
+            sc=w.world_scene;x,y=map(round,sc.map_point(village.NODES["bridge"]))
+            sc.event_generate("<Button-1>",x=x,y=y)
+            for _ in range(12):time.sleep(.06);w.update()
+            x,y=w.winfo_rootx(),w.winfo_rooty();ImageGrab.grab(bbox=(x,y,x+w.winfo_width(),y+w.winfo_height())).save(out/"village-walking.png")
+            snap("village-day","world_map","낮")
             for space in ("world_library","world_observatory","world_training","world_museum","world_archive"):
                 snap(space,space)
             snap("character-night","character")
