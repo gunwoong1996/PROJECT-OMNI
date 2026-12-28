@@ -432,7 +432,7 @@ class GameUiTests(unittest.TestCase):
                 next(v for v in descendants(dialog) if isinstance(v,ttk.Button) and v.cget("text")=="저장").invoke();w.update()
                 self.assertEqual(ex.load(w.store)["honors"][0]["title"],"마라톤 완주")
                 next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="전시 갤러리").invoke();w.update()
-                for label in ("이전","다음"):
+                for label in ("이전","다음","기록 보기"):
                     btn=next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")==label)
                     self.assertGreaterEqual(btn.winfo_height(),btn.winfo_reqheight(),label)
                     self.assertLessEqual(btn.winfo_rooty()+btn.winfo_height(),w.footer.winfo_rooty(),label)

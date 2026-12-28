@@ -1218,12 +1218,13 @@ class Omni(tk.Tk,CloudUI):
                     if j==len(rows):self.button(card,"업적 추가",self.edit_honor).pack(pady=4)
                     continue
                 row=rows[j]
-                image=record_images.load(self.store,"honor",row,(72,60))
-                if image is None:image=adventure.keepsake(6,True).resize((58,58),Image.Resampling.NEAREST)
-                photo=ImageTk.PhotoImage(image,master=card);icon=tk.Label(card,bg=PAPER,image=photo,bd=0);icon._photo=photo;icon.pack(pady=(3,2))
-                self.label(card,row["title"] if len(row["title"])<=26 else row["title"][:25]+"…",11,True,wraplength=180,justify="center").pack()
+                image=record_images.load(self.store,"honor",row,(54,40))
+                if image is None:image=adventure.keepsake(6,True).resize((40,40),Image.Resampling.NEAREST)
+                # Allocate the interactive button before optional visual content.
+                self.button(card,"기록 보기",lambda r=row:open_record(r)).pack(side="bottom",pady=(2,0))
+                photo=ImageTk.PhotoImage(image,master=card);icon=tk.Label(card,bg=PAPER,image=photo,bd=0);icon._photo=photo;icon.pack(pady=(0,1))
+                self.label(card,row["title"] if len(row["title"])<=16 else row["title"][:15]+"…",10,True,wraplength=175,justify="center").pack()
                 self.label(card,row["category"]+" · "+row["day"],9,fg=MUTED).pack()
-                self.button(card,"기록 보기",lambda r=row:open_record(r)).pack(pady=(4,0))
             def goto(n):self._honor_gallery_page=n;self.show("honor")
             prev=self.button(nav,"이전",lambda:goto(index-1));prev.pack(side="left")
             nxt=self.button(nav,"다음",lambda:goto(index+1));nxt.pack(side="right")
