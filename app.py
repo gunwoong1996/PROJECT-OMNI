@@ -118,9 +118,10 @@ class Omni(tk.Tk,CloudUI):
         conditions=self.label(clockbox,textvariable=self.weather_label,size=9,fg=ACC,cursor="hand2")
         conditions.pack(anchor="e")
         conditions.bind("<Button-1>",lambda e:webbrowser.open("https://open-meteo.com/"))
-        self.content=tk.Frame(self.main,bg=BG,padx=24,pady=8);self.content.pack(fill="both",expand=True)
+        self.content=tk.Frame(self.main,bg=BG,padx=24,pady=8)
         self.footer=self.label(self.main,size=9,fg=MUTED,textvariable=self.status,anchor="w",padx=24,pady=8)
         self.footer.pack(fill="x",side="bottom")
+        self.content.pack(fill="both",expand=True)
         self.refresh_nav()
     def refresh_nav(self):
         old_canvas=getattr(self,"nav_canvas",None)
@@ -150,8 +151,8 @@ class Omni(tk.Tk,CloudUI):
         for w in (outer,canvas,self.nav_list):w.bind("<MouseWheel>",wheel)
         items={p:t for p,_,t in NAV_ITEMS};order=navigation.order_for(self.store)
         groups=navigation.group_order(self.store)
-        try:collapsed=set(json.loads(self.store.get("nav_collapsed",'["collect","life"]')))
-        except (ValueError,TypeError):collapsed={"collect","life"}
+        try:collapsed=set(json.loads(self.store.get("nav_collapsed",'["real","knowledge","collect","life"]')))
+        except (ValueError,TypeError):collapsed={"real","knowledge","collect","life"}
         active=navigation.OWNER.get(self.page)
         drag={"key":None,"y":0};widgets={};headers={}
         def press(e,key):drag.update(key=key,y=e.y_root)
@@ -429,7 +430,7 @@ class Omni(tk.Tk,CloudUI):
             row=tk.Frame(left,bg=PAPER);row.pack(fill="x",pady=(2,0))
             self.label(row,name+" · "+caption,9,True).pack(side="left")
             self.label(row,f"{value:,} / {goal:,}",9,True,fg=ACC).pack(side="right")
-            rpg_ui.PixelMeter(left,min(100,value*100/goal),PAPER,ACC,SOFT,ui_theme.mix(ACC,"#ffffff",.35)).pack(fill="x",pady=(0,2))
+            meter=rpg_ui.PixelMeter(left,min(100,value*100/goal),PAPER,ACC,SOFT,ui_theme.mix(ACC,"#ffffff",.35));meter.configure(height=13);meter.pack(fill="x",pady=(0,1))
         self.label(right,"나라는 사람",13,True).pack(anchor="w",pady=(0,5))
         detail=tk.Frame(right,bg=PAPER);detail.pack(fill="both",expand=True)
         t=tk.Text(detail,width=1,height=1,wrap="word",bg=PAPER,fg=INK,font=(FONT,10),bd=0,padx=4,pady=4,spacing3=5)
@@ -470,7 +471,7 @@ class Omni(tk.Tk,CloudUI):
         header=tk.Frame(heat,bg=PAPER);header.pack(fill="x")
         self.label(header,"활동 달력 · 최근 26주",10,True).pack(side="left")
         self.label(header,"연한색  →  진한색: 기록 수",9,fg=MUTED).pack(side="right")
-        can=tk.Canvas(heat,height=83,bg=PAPER,highlightthickness=0);can.pack(fill="x")
+        can=tk.Canvas(heat,height=79,bg=PAPER,highlightthickness=0);can.pack(fill="x")
         selected=tk.StringVar(value=getattr(self,"_activity_day","전체"))
         filter_cat=tk.StringVar(value=getattr(self,"_activity_category","전체"))
         def draw_calendar(event=None):
@@ -485,7 +486,6 @@ class Omni(tk.Tk,CloudUI):
                     item=can.create_rectangle(x,y,x+max(2,step-3),y+8,fill=colors[min(n,4)],outline=INK if key==selected.get() else "",width=1)
                     can.tag_bind(item,"<Button-1>",lambda e,k=key:choose_day(k))
             for row,label in ((0,"월"),(2,"수"),(4,"금"),(6,"일")):can.create_text(9,6+row*11,text=label,fill=MUTED,font=(FONT,7))
-            can.create_text(width-4,80,text="",anchor="e",fill=MUTED)
         controls=tk.Frame(self.content,bg=BG);controls.pack(fill="x",pady=(0,4))
         self.button(controls,"활동 추가",lambda:self.edit_activity(),True).pack(side="right")
         self.button(controls,"전체 날짜",lambda:choose_day("전체")).pack(side="left")
@@ -497,7 +497,7 @@ class Omni(tk.Tk,CloudUI):
         actions=tk.Frame(table,bg=PAPER);actions.pack(side="bottom",fill="x",pady=(4,0))
         note=self.label(actions,"기록 선택 후 수정 / 삭제",9,fg=MUTED);note.pack(side="left")
         frame=tk.Frame(table,bg=PAPER);frame.pack(fill="both",expand=True)
-        tree=ttk.Treeview(frame,columns=("day","cat","title","duration","distance"),show="headings",selectmode="browse",height=4)
+        tree=ttk.Treeview(frame,columns=("day","cat","title","duration","distance"),show="headings",selectmode="browse",height=3)
         for col,label,width in (("day","날짜",104),("cat","분야",65),("title","활동",190),("duration","분",55),("distance","km",55)):
             tree.heading(col,text=label);tree.column(col,width=width,minwidth=45,stretch=col=="title",anchor="w" if col=="title" else "center")
         sb=ttk.Scrollbar(frame,command=tree.yview);sb.pack(side="right",fill="y");tree.configure(yscrollcommand=sb.set);tree.pack(fill="both",expand=True)

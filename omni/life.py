@@ -87,7 +87,7 @@ def summary(store,today):
     # Actual timestamps for automatic in-app records. Gift claim dates and
     # growth action completion times are not tracked historically, so omit them.
     automatic={}
-    for sql in ("SELECT COALESCE(ld.learned_day,k.day) FROM knowledge k LEFT JOIN learned_dates ld ON k.id=ld.knowledge_id WHERE k.learned=1 AND k.deleted=0",
+    for sql in ("SELECT ld.learned_day FROM knowledge k JOIN learned_dates ld ON k.id=ld.knowledge_id WHERE k.learned=1 AND k.deleted=0",
                 "SELECT substr(created,1,10) FROM notes WHERE deleted=0",
                 "SELECT answered_day FROM review_letters WHERE answered_day IS NOT NULL"):
         for (day,) in store.rows(sql):
