@@ -2,6 +2,7 @@
 from PIL import Image, ImageDraw
 import hashlib
 import random
+from . import subject_art
 from urllib.parse import urlencode, quote
 
 FALLBACK={"자연과학":"science","역사·지리":"history","기술·공학":"circuit","인문·철학":"books",
@@ -25,11 +26,20 @@ NAMES={"chess":"논리 퍼즐","penguin":"극지 생물","island":"섬과 바다
        "ocean":"물속 생물","circuit":"기술","science":"탐구 실험","history":"역사와 건축","art":"예술과 창작",
        "math":"수학과 논리","economy":"사회와 경제","books":"인문과 책"}
 
-def motif(title,category):
-    text=title.casefold()
+def explicit_motif(text):
+    key=subject_art.match(text)
+    if key:return key
     for key,words in MOTIFS:
-        if any(w.casefold() in text for w in words):return key
-    return FALLBACK.get(category,"books")
+        if any(w.casefold() in text.casefold() for w in words):return key
+    return None
+
+def motif(title,category,subcategory=""):
+    return explicit_motif(title) or explicit_motif(subcategory) or FALLBACK.get(category,"books")
+
+def art_caption(title,category,subcategory=""):
+    key=explicit_motif(title) or explicit_motif(subcategory)
+    if key:return (subject_art.NAMES.get(key) or NAMES.get(key))+" · 주제 기반 픽셀 삽화"
+    return category+" · 분야 아이콘 (주제 삽화 없음)"
 
 def links(title):
     # These are search destinations, not invented specific video/source URLs.
@@ -37,8 +47,12 @@ def links(title):
     return ("https://www.youtube.com/results?"+urlencode({"search_query":query+" 설명"}),
             "https://www.google.com/search?"+urlencode({"q":query,"tbm":"isch"}))
 
-def illustration(title,category,scale=2):
-    key=motif(title,category)
+def illustration(title,category,scale=2,subcategory=""):
+    key=motif(title,category,subcategory)
+    if key in subject_art.NAMES:
+        seed=int.from_bytes(hashlib.sha256(title.encode()).digest()[:8],"big")
+        im=subject_art.draw(key,seed)
+        return im.resize((160*scale,72*scale),Image.Resampling.NEAREST),subject_art.NAMES[key]
     rng=random.Random(int.from_bytes(hashlib.sha256(title.encode()).digest()[:8],"big"))
     w,h=160,72
     palettes={

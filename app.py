@@ -1,5 +1,5 @@
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog
 import threading
 import queue
 import math
@@ -13,7 +13,7 @@ from omni import core, ai, chatgpt, local_ai, provider, updater, __version__
 from omni.art import room_image, galaxy
 from omni import knowledge_art, collectible_art, weather, knowledge, sources
 from PIL import ImageTk
-from omni import ui_theme, cloud_state, rpg_ui
+from omni import ui_theme, cloud_state, rpg_ui, record_images
 from omni.cloud_ui import CloudUI
 
 FONT="Malgun Gothic"
@@ -313,6 +313,19 @@ class Omni(tk.Tk,CloudUI):
             self.label(c,str(value),19,True,family=DISPLAY_FONT).pack(anchor="w")
             for widget in (c,*c.winfo_children()):
                 widget.bind("<Button-1>",lambda e,p=target:self.show(p));widget.configure(cursor="hand2")
+    def choose_record_image(self,kind,record,refresh):
+        path=filedialog.askopenfilename(parent=self,title="기록에 사용할 이미지 선택",
+            filetypes=[("이미지","*.png *.jpg *.jpeg *.webp *.bmp"),("모든 파일","*.*")])
+        if not path:return
+        try:record_images.import_image(self.store,kind,record,path)
+        except (ValueError,OSError) as exc:
+            messagebox.showwarning("이미지 선택",str(exc),parent=self);return
+        self.status.set("이미지 저장 완료 · 이 PC에서 사용")
+        refresh()
+    def reset_record_image(self,kind,record,refresh):
+        record_images.remove(self.store,kind,record)
+        self.status.set("기본 픽셀 그림으로 복원")
+        refresh()
     def list_detail(self,rows,labels,detail,action=None,action_title="",action_hint="",action_state=None,initial=0,media=False,manage=None):
         split=tk.Frame(self.content,bg=BG);split.pack(fill="both",expand=True)
         left=self.card(split,padx=8,pady=8);left.pack(side="left",fill="y",padx=(0,12));left.configure(width=275);left.pack_propagate(False)
@@ -359,10 +372,24 @@ class Omni(tk.Tk,CloudUI):
             text.insert("end",parts[0]+"\n","title")
             if media:
                 record=rows[i]
-                picture,motif=knowledge_art.illustration(record["title"],record["category"])
+                custom=record_images.load(self.store,"knowledge",record,(320,144))
+                picture,motif=knowledge_art.illustration(record["title"],record["category"],subcategory=record["subcategory"])
+                if custom is not None:picture=custom
+                caption="사용자 선택 이미지 · 이 PC에 저장" if custom is not None else knowledge_art.art_caption(record["title"],record["category"],record["subcategory"])
                 text._knowledge_photo=ImageTk.PhotoImage(picture,master=text)
                 text.image_create("end",image=text._knowledge_photo)
-                text.insert("end","\n"+motif+" · 주제/분야 픽셀 일러스트\n","meta")
+                text.insert("end","\n"+caption+"\n","meta")
+                def refresh_picture():
+                    row=buttons[i]
+                    new=record_images.load(self.store,"knowledge",record,(56,26))
+                    if new is None:new=rpg_ui.knowledge_icon(record["category"],record["title"],record["subcategory"])
+                    row._photo=ImageTk.PhotoImage(new,master=row);row.configure(image=row._photo)
+                    display(i)
+                self.text_link(text,"이미지 직접 선택","custom_image",lambda:self.choose_record_image("knowledge",record,refresh_picture))
+                if custom is not None:
+                    text.insert("end","     ")
+                    self.text_link(text,"기본 그림 복원","reset_image",lambda:self.reset_record_image("knowledge",record,refresh_picture))
+                text.insert("end","\n")
                 video,visual=knowledge_art.links(record["title"])
                 text.insert("end","▶ 영상 자료 검색","video_link")
                 text.insert("end","     ")
@@ -407,7 +434,9 @@ class Omni(tk.Tk,CloudUI):
                 style["wraplength"]=164
             b=tk.Label(tray,**style)
             if media:
-                b._photo=ImageTk.PhotoImage(rpg_ui.knowledge_icon(record["category"]),master=b)
+                thumb=record_images.load(self.store,"knowledge",record,(56,26))
+                if thumb is None:thumb=rpg_ui.knowledge_icon(record["category"],record["title"],record["subcategory"])
+                b._photo=ImageTk.PhotoImage(thumb,master=b)
                 b.configure(image=b._photo,compound="left",padx=6)
             b.pack(fill="x",pady=3)
             b.bind("<Button-1>",lambda e,j=i:display(j));b.bind("<Return>",lambda e,j=i:display(j));b.bind("<space>",lambda e,j=i:display(j))
@@ -704,10 +733,16 @@ class Omni(tk.Tk,CloudUI):
             txt=tk.Text(body,width=1,height=1,wrap="word",bg=PAPER,fg=INK,font=(FONT,11),bd=0,padx=4,pady=4)
             sb=ttk.Scrollbar(body,command=txt.yview);sb.pack(side="right",fill="y");txt.configure(yscrollcommand=sb.set)
             txt.pack(side="left",fill="both",expand=True)
-            picture=collectible_art.illustration(r["title"],r["category"])
+            custom=record_images.load(self.store,"gift",r,(224,144))
+            picture=custom if custom is not None else collectible_art.illustration(r["title"],r["category"])
             txt._photo=ImageTk.PhotoImage(picture,master=txt)
             txt.image_create("end",image=txt._photo)
-            txt.insert("end","\n픽셀 표현 · 실제 제품 사진 아님\n\n"+r["body"]+"\n\n참고 자료 (AI 제안 · 미검증)\n"+r["source"]+("\n\n나의 감상 / 추가 기록\n"+r["personal"] if r["personal"] else ""))
+            txt.insert("end","\n"+("사용자 선택 이미지 · 이 PC에 저장" if custom is not None else collectible_art.art_caption(r["title"],r["category"]))+"\n")
+            self.text_link(txt,"이미지 직접 선택","gift_custom_image",lambda:self.choose_record_image("gift",r,fill))
+            if custom is not None:
+                txt.insert("end","     ")
+                self.text_link(txt,"기본 그림 복원","gift_reset_image",lambda:self.reset_record_image("gift",r,fill))
+            txt.insert("end","\n\n"+r["body"]+"\n\n참고 자료 (AI 제안 · 미검증)\n"+r["source"]+("\n\n나의 감상 / 추가 기록\n"+r["personal"] if r["personal"] else ""))
             txt.configure(state="disabled")
         def highlight():
             for record,case,widgets in tiles:
@@ -731,7 +766,8 @@ class Omni(tk.Tk,CloudUI):
                 self.label(detail,"선택한 분야에 전시품이 없습니다.",10,fg=MUTED,wraplength=240).pack(pady=20)
             for j,r in enumerate(subset):
                 case=self.card(tray,padx=6,pady=7);case.configure(highlightthickness=1,highlightbackground=LINE,takefocus=True)
-                image=collectible_art.illustration(r["title"],r["category"],scale=1)
+                image=record_images.load(self.store,"gift",r,(112,72))
+                if image is None:image=collectible_art.illustration(r["title"],r["category"],scale=1)
                 picture=ImageTk.PhotoImage(image,master=case)
                 tile=tk.Label(case,image=picture,bg=PAPER,cursor="hand2",bd=0);tile._photo=picture;tile.pack()
                 title=self.label(case,r["title"],10,True,wraplength=133,justify="center");title.pack(pady=(5,3))

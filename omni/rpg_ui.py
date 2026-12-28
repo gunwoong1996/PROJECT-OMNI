@@ -55,10 +55,10 @@ def emblem(scale=2):
         d.point((x,y),fill="#c5a468")
     return im.resize((24*scale,24*scale),Image.Resampling.NEAREST)
 
-@lru_cache(maxsize=16)
-def knowledge_icon(category):
-    # Reuse an original category motif; never request images or render each long record.
-    im,_=knowledge_art.illustration("",category,scale=1)
+@lru_cache(maxsize=128)
+def knowledge_icon(category,title="",subcategory=""):
+    # Render the same topic motif as the detail pane.
+    im,_=knowledge_art.illustration(title,category,scale=1,subcategory=subcategory)
     return im.resize((56,26),Image.Resampling.NEAREST)
 
 def bar_segments(value,count=20):

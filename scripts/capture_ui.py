@@ -17,9 +17,9 @@ def main():
         try:
             s=w.store;day=w.day
             articles=[
-                dict(title="나선 은하의 구조",category="자연과학",subcategory="천문학",body="은하의 별과 가스는 중력에 의해 움직입니다.\n\n핵심 정리\n별은 일정한 궤도를 따라 움직이며, 다양한 파장으로 관측할 수 있습니다.",source="천문학 입문"),
-                dict(title="고대의 해상 교역로",category="역사·지리",subcategory="해양사",body="항해 기술과 계절풍은 교역 경로에 영향을 주었습니다.\n\n실생활 비유\n항구는 서로 다른 문화가 만나는 교차로입니다.",source="세계사 입문"),
-                dict(title="색의 대비와 명도",category="문화·예술",subcategory="디자인",body="색의 밝기와 주변 색상은 같은 색의 인상을 다르게 보이게 합니다.\n\n핵심 정리\n명도 대비가 정보의 우선순위를 만드는 데 도움을 줍니다.",source="색채학 입문")
+                dict(title="겨울 호수는 왜 위에서부터 얼어붙을까?",category="자연과학",subcategory="물리학",body="주제 삽화 검증용 기록입니다.",source="검증용 기록"),
+                dict(title="‘나’와 ‘여기’는 왜 말할 때마다 의미가 달라질까?",category="인문·철학",subcategory="화용론과 직시 표현",body="주제 삽화 검증용 기록입니다.",source="검증용 기록"),
+                dict(title="13명이 모이면 생일이 같은 달인 사람이 반드시 있다",category="수학·논리",subcategory="수학",body="주제 삽화 검증용 기록입니다.",source="검증용 기록")
             ]
             s.save(day,articles,dict(title="휴대용 디지털 게임기",category="게임기",body="픽셀 표현을 사용한 시험용 전시품 설명입니다.",source="검증용 기록"),growth={"mission":{"title":"오늘의 서재 정리","body":"책상을 정리합니다.","action":"정리 완료"},"idea":{"title":"별자리 기록","body":"기록 도감을 제안합니다.","action":"관련 기록 검토"}})
             s.set("nickname","별빛 탐구자")
@@ -30,7 +30,7 @@ def main():
                 with s.db:
                     s.db.execute("INSERT OR IGNORE INTO days VALUES (?)",(d,))
                     s.db.execute("INSERT OR IGNORE INTO gifts(day) VALUES (?)",(d,))
-                s.save(d,gift=dict(title=cat+" · 전시 기록 "+str(n+1),category=cat,body="도감 UI 검증을 위한 예시 기록입니다.",source="검증용 기록"));s.claim(d)
+                s.save(d,gift=dict(title="1952년 톱스 미키 맨틀 야구 카드 #311" if n==0 else cat+" · 전시 기록 "+str(n+1),category="트레이딩 카드" if n==0 else cat,body="도감 UI 검증을 위한 예시 기록입니다.",source="검증용 기록"));s.claim(d)
             def snap(name,page,phase="밤",size=(1000,650)):
                 w.geometry(f"{size[0]}x{size[1]}+0+0")
                 stamp=core.now().replace(hour={"밤":22,"낮":14}[phase])
@@ -48,6 +48,7 @@ def main():
                 print(name,im.size)
             snap("home-night","home")
             snap("home-day","home","낮")
+            w.library_selected=s.rows("SELECT id FROM knowledge ORDER BY id LIMIT 1 OFFSET 1")[0][0]
             snap("codex","library")
             snap("collection","collection")
             if w.winfo_screenwidth()>=1280 and w.winfo_screenheight()>=820:
@@ -55,7 +56,7 @@ def main():
                 snap("collection-wide","collection","밤",(1280,820))
             w.geometry("1000x650+0+0");w.show("learn");w.update()
             before=s.stats();s.learn(s.rows("SELECT id FROM knowledge WHERE learned=0")[0][0],day)
-            w.show("learn");w.reward(before,"새로운 지식 발견","색의 대비와 명도");w.update();time.sleep(.25);w.update()
+            w.show("learn");w.reward(before,"새로운 지식 발견","13명이 모이면 생일이 같은 달인 사람이 반드시 있다");w.update();time.sleep(.25);w.update()
             x,y=w.winfo_rootx(),w.winfo_rooty();ImageGrab.grab(bbox=(x,y,x+w.winfo_width(),y+w.winfo_height())).save(out/"reward.png")
         finally:
             w.dismiss_reward();w.store.close();w.destroy()

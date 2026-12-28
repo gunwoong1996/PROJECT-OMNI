@@ -134,6 +134,18 @@ class GameUiTests(unittest.TestCase):
                 w.show("library");w.update()
                 self.assertIsNone(w._reward_box)
                 self.assertTrue(any(isinstance(v,tk.Label) and "지식 0" in v.cget("text") for v in descendants(w.content)))
+                from PIL import Image
+                from omni import record_images
+                photo=Path(tmp)/"fixture.png";Image.new("RGB",(100,80),"red").save(photo)
+                row=w.store.rows("SELECT * FROM knowledge WHERE learned=1")[0]
+                self.assertTrue(any(isinstance(v,tk.Text) and "custom_image" in v.tag_names() for v in descendants(w.content)))
+                with patch("app.filedialog.askopenfilename",return_value=str(photo)):
+                    w.choose_record_image("knowledge",row,lambda:w.show("library"))
+                w.update()
+                self.assertIsNotNone(record_images.load(w.store,"knowledge",row,(320,144)))
+                self.assertTrue(any(isinstance(v,tk.Text) and "이 PC" in v.get("1.0","end") for v in descendants(w.content)))
+                w.reset_record_image("knowledge",row,lambda:w.show("library"));w.update()
+                self.assertIsNone(record_images.load(w.store,"knowledge",row,(320,144)))
                 w.show("map");w.update()
                 self.assertTrue(any(isinstance(v,tk.Label) and "발견한 별  1개" in v.cget("text") for v in descendants(w.content)))
                 w.show("gift");w.update()
@@ -146,6 +158,14 @@ class GameUiTests(unittest.TestCase):
                 self.assertTrue(any(isinstance(v,ttk.Button) and v.cget("text")=="실물 이미지 검색" for v in descendants(w.content)))
                 self.assertEqual(w.store.stats()[:2],(1,1))
                 self.assertTrue(any(isinstance(v,tk.Label) and "테스트 선물" in v.cget("text") for v in descendants(w.content)))
+                giftrow=w.store.rows("SELECT * FROM gifts WHERE day=?",(w.day,))[0]
+                self.assertTrue(any(isinstance(v,tk.Text) and "gift_custom_image" in v.tag_names() for v in descendants(w.content)))
+                with patch("app.filedialog.askopenfilename",return_value=str(photo)):
+                    w.choose_record_image("gift",giftrow,lambda:w.show("collection"))
+                w.update()
+                self.assertIsNotNone(record_images.load(w.store,"gift",giftrow,(224,144)))
+                w.reset_record_image("gift",giftrow,lambda:w.show("collection"));w.update()
+                self.assertIsNone(record_images.load(w.store,"gift",giftrow,(224,144)))
                 # Editing controls remain visible and deletion updates the collection.
                 edit=next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="수정")
                 edit.invoke();w.update()

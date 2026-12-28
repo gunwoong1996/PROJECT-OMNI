@@ -9,7 +9,7 @@ from functools import lru_cache
 from PIL import Image, ImageDraw, ImageChops, ImageEnhance
 from .season_art import PANES
 
-INTERVAL=125  # 8 fps, appropriate for subtle pixel art
+INTERVAL=83  # 12 fps, smooth pixel motion without busy looping
 DOG_POSITION=(448,402)
 RAIN={51,53,55,56,57,61,63,65,66,67,80,81,82,95,96,99}
 SNOW={71,73,75,77,85,86}
@@ -21,6 +21,8 @@ DROPS=tuple((rng.randrange(284,529),rng.randrange(0,224),rng.uniform(.7,1.3)) fo
 STARS=((352,43),(363,64),(401,37),(422,57),(449,38),(389,92),
        (411,115),(446,86),(505,108),(350,91),(361,116),(476,56))
 GIFT_SPARKS=((615,381),(642,378),(650,395),(610,407))
+CLOUD_PANES=((287,76,336,128),(344,76,399,128),(407,76,464,128),(472,76,527,128),
+             (285,135,336,148),(344,135,399,148),(407,135,464,148),(472,135,527,148))
 LAMP_BOX=(437,201,537,313)
 LEAF_BOX=(503,0,584,76)
 
@@ -41,6 +43,34 @@ def leaf_mask():
     mask.putdata([round(255*min(1,x/7,(x1-x0-1-x)/7,y/13,(y1-y0-1-y)/7))
                   for y in range(y1-y0) for x in range(x1-x0)])
     return mask
+
+@lru_cache(maxsize=16)
+def cloud_sprite(phase,variant):
+    """Hand-drawn stepped cloud with layered silhouette, shadows and highlights."""
+    palette={"아침":((238,218,189),(192,184,192),(255,240,211)),
+             "낮":((220,232,242),(157,183,213),(248,248,237)),
+             "저녁":((224,171,157),(150,128,155),(248,201,166)),
+             "밤":((78,93,142),(49,67,112),(102,117,156))}[phase]
+    main,shadow,light=palette
+    im=Image.new("RGBA",(94,34));d=ImageDraw.Draw(im)
+    if variant==0:
+        outline=[(1,26),(1,22),(8,22),(8,17),(18,17),(18,12),(27,12),(27,7),(35,7),(35,3),(49,3),(49,7),(57,7),(57,13),(66,13),(66,10),(75,10),(75,16),(84,16),(84,21),(92,21),(92,29),(82,29),(82,32),(14,32),(14,29),(1,29)]
+    else:
+        outline=[(1,24),(8,24),(8,18),(20,18),(20,10),(30,10),(30,5),(41,5),(41,9),(53,9),(53,14),(64,14),(64,7),(76,7),(76,12),(84,12),(84,20),(92,20),(92,29),(76,29),(76,32),(16,32),(16,29),(1,29)]
+    d.polygon(outline,fill=(*shadow,245))
+    d.polygon([(4,25),(12,20),(24,20),(24,15),(33,15),(33,9),(45,9),(45,14),(55,14),(55,18),(66,18),(66,14),(77,14),(77,19),(86,22),(86,25)],fill=(*main,250))
+    d.line((25,14,33,14,33,9,45,9,45,13),fill=(*light,255),width=2)
+    d.line((66,17,66,14,77,14,77,19),fill=(*light,235),width=2)
+    # A few clipped, dithered highlights soften the block silhouette while
+    # remaining pixel art; the sprite is cached rather than regenerated.
+    rng=random.Random(772+variant)
+    pixels=im.load()
+    for _ in range(120):
+        x,y=rng.randrange(8,86),rng.randrange(4,29)
+        r,g,b,a=pixels[x,y]
+        if a and y<23:
+            pixels[x,y]=tuple(min(255,c+8) for c in (r,g,b))+(a,)
+    return im
 
 def precipitation(code):
     return "snow" if code in SNOW else "rain" if code in RAIN else None
@@ -67,15 +97,66 @@ class Scene:
                     if b>=g*.96 and b>r*1.04:m[x,y]=255
         # Precipitation can also pass over the outdoor terrain, but not the
         # actual wooden frame, indoor objects, or the foreground character.
+        # Animate the actual visible cloud silhouettes, not faint overlays
+        # over static clouds. Rebuild only sky-colored glass pixels inside
+        # the middle window panes; retain all foreground wood/foliage.
+        self.cloud_mask=Image.new("L",base.size)
+        cm=self.cloud_mask.load()
+        for x0,y0,x1,y1 in CLOUD_PANES:
+            if y0>=135:continue  # preserve distant landscape and lower cloud bank
+            if phase=="밤":y0=max(y0,103)
+            for y in range(y0,y1+1):
+                for x in range(x0,x1+1):
+                    r,g,b=pixels[x,y][:3]
+                    if phase=="밤" and (max(r,g,b)>145 or b<r*1.2):continue  # stars and moon
+                    if ((phase in ("아침","저녁") and r>135 and g>100 and b>95 and g<r*1.18 and b>g*.72) or (b>=g*.90 and b>=r*.91 and (b>r*1.06 or max(r,g,b)-min(r,g,b)<42))):
+                        cm[x,y]=255
+        self.cloud_base=base.copy()
+        # Median of original blue sky, sampled from the same window row.
+        # Night uses the lower lane only, preserving the moon and stars.
+        sky_rows={}
+        for y in range(76,149):
+            candidates=[]
+            for x in range(343,528):
+                if not cm[x,y]:continue
+                r,g,b=pixels[x,y][:3]
+                if b>r*1.30 and b>g*1.05:candidates.append((r,g,b))
+            if candidates:
+                candidates.sort(key=lambda c:sum(c))
+                sky_rows[y]=candidates[len(candidates)//3]
+        default=(29,48,85) if phase=="밤" else ((127,137,186) if phase=="저녁" else (91,161,223))
+        backdrop=Image.new("RGBA",base.size)
+        draw=ImageDraw.Draw(backdrop)
+        for y in range(76,149):
+            nearest=min(sky_rows,key=lambda yy:abs(yy-y)) if sky_rows else None
+            rgb=sky_rows.get(nearest,default)
+            if phase in ("아침","저녁"):
+                top,bottom=((229,218,205),(250,225,185)) if phase=="아침" else ((195,143,178),(240,153,155))
+                fraction=(y-76)/72
+                rgb=tuple(round(a+(b-a)*fraction) for a,b in zip(top,bottom))
+            draw.line((280,y,529,y),fill=(*rgb,255))
+        if phase!="밤":self.cloud_base.paste(backdrop,(0,0),self.cloud_mask)
         self.mask=self.sky_mask.copy()
         d=ImageDraw.Draw(self.mask)
         for pane in PANES:d.polygon([(250+x,y) for x,y in pane],fill=255)
 
     def frame(self,t,code=None):
-        im=self.base.copy()
+        im=self.cloud_base.copy()
+        # Independent near/far clouds travel ~10–16 screen px/s in the
+        # minimum-size room and wrap only off the edges of the window.
+        clouds=Image.new("RGBA",im.size)
+        for i,(start,yy,speed) in enumerate(((288,91,22),(416,105,30),(190,82,16))):
+            sprite=cloud_sprite(self.phase,i%2)
+            if self.phase=="밤":
+                yy=104+i*3
+                sprite=sprite.resize((75,20),Image.Resampling.NEAREST)
+            xx=184+int((start-184+t*speed)%450)
+            clouds.alpha_composite(sprite,(xx,yy))
+        clouds.putalpha(ImageChops.multiply(clouds.getchannel("A"),self.cloud_mask))
+        im.alpha_composite(clouds)
         # Gentle, continuous lamp illumination, more visible after sunset.
         wave=(math.sin(t*2.2)+.3*math.sin(t*4.9))/1.3
-        amplitude=.8 if self.phase in ("밤","저녁") else .30
+        amplitude=.85 if self.phase in ("밤","저녁") else .40
         lamp=self.lamp_bright if wave>=0 else self.lamp_dark
         mask=lamp_mask().point(lambda p:round(p*abs(wave)*amplitude))
         im.paste(lamp,LAMP_BOX[:2],mask)
@@ -105,14 +186,6 @@ class Scene:
                 x=round(337+progress*166);y=round(34+progress*66)
                 for j in range(11):
                     d.rectangle((x-j*2,y-j,x-j*2+1,y-j+1),fill=(250,235,200,max(0,235-j*20)))
-        else:
-            # Tiny translucent wisps slide behind the wood muntins, not over
-            # the entire static cloud layer or the foreground character.
-            for i,(start,yy) in enumerate(((296,105),(398,136))):
-                xx=280+int((start-280+t*(6+i*3))%248)
-                color=(255,239,203,57) if self.phase in ("아침","저녁") else (235,246,255,70)
-                for dx,dy,ww,hh in ((-14,1,25,3),(-10,-2,18,4),(-5,-5,9,4),(5,0,9,3)):
-                    d.rectangle((xx+dx,yy+dy,xx+dx+ww,yy+dy+hh),fill=color)
         alpha=ImageChops.multiply(fx.getchannel("A"),self.mask if weather else self.sky_mask)
         fx.putalpha(alpha)
         im.alpha_composite(fx)
@@ -120,7 +193,7 @@ class Scene:
         # Read-only sprite, breathe by two pixels with paws anchored to floor.
         if self.dog is not None:
             breath=(1+math.sin(t*2.1))/2
-            shift=round(3*breath)
+            shift=round(4*breath)
             dog=self.dog.resize((self.dog.width,self.dog.height+shift),Image.Resampling.NEAREST)
             im.alpha_composite(dog,(DOG_POSITION[0],DOG_POSITION[1]-shift))
 

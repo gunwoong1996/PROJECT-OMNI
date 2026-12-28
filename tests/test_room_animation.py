@@ -23,6 +23,18 @@ class RoomAnimationTests(unittest.TestCase):
                 for code in (61,71):
                     self.assertNotEqual(scene.frame(2,code).tobytes(),scene.frame(3,code).tobytes())
                     self.assertNotEqual(scene.frame(2,code).tobytes(),scene.frame(2,None).tobytes())
+    def test_cloud_motion_visible_and_clipped(self):
+        self.assertLessEqual(motion.INTERVAL,84)
+        with Image.open(art.BASE/"room_atlas.webp") as atlas:
+            for phase in art.PHASES:
+                base=art.room_panel(atlas,phase,"겨울",include_dog=False)
+                scene=motion.Scene(base,None,phase,False)
+                a,b=scene.frame(0),scene.frame(2)
+                box=(285,76,528,129)
+                diff=ImageChops.difference(a.crop(box).convert("RGB"),b.crop(box).convert("RGB"))
+                changed=sum(1 for px in diff.getdata() if max(px)>15)
+                self.assertGreater(changed,100,phase)
+                self.assertEqual(a.crop((470,77,471,128)).tobytes(),base.crop((470,77,471,128)).tobytes(),phase)
     def test_weather_codes_and_gift_gate(self):
         self.assertEqual(motion.precipitation(71),"snow")
         self.assertEqual(motion.precipitation(61),"rain")
