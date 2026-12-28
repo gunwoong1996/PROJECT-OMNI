@@ -34,6 +34,11 @@ class GameUiTests(unittest.TestCase):
                 self.assertTrue(w._omni_button_skins)
                 self.assertTrue(w._omni_icons)
                 self.assertTrue(w._omni_card_corners)
+                connect=next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="AI 연결 설정")
+                self.assertTrue(connect.winfo_ismapped())
+                self.assertGreaterEqual(connect.winfo_height(),connect.winfo_reqheight())
+                self.assertGreaterEqual(connect.winfo_width(),connect.winfo_reqwidth())
+                connect.invoke();w.update();self.assertEqual(w.page,"settings")
                 from omni import navigation,life,world,character
                 self.assertTrue(world.spatial(w.store))
                 self.assertIn("별빛 마을",w.nav_widgets["world_map"].cget("text"))

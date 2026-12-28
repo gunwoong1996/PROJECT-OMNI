@@ -485,9 +485,11 @@ class Omni(tk.Tk,CloudUI):
             row.bind("<space>",lambda e,t=q.target:go(t))
             row.bind("<FocusIn>",lambda e,r=row:r.configure(highlightbackground=ACC))
             row.bind("<FocusOut>",lambda e,r=row:r.configure(highlightbackground=LINE))
-        self.label(right,f"미수령 선물 {len(pending)}개",9,fg=MUTED).pack(anchor="w",pady=(4,0))
+        bottom=tk.Frame(right,bg=PAPER);bottom.pack(fill="x",pady=(4,0))
+        self.label(bottom,f"미수령 선물 {len(pending)}개",9,fg=MUTED).pack(side="left")
         if not (self.plan_enabled or self.local_enabled):
-            self.button(right,"AI 연결 설정",lambda:self.show("settings")).pack(fill="x",pady=(4,0))
+            connect=self.button(bottom,"AI 연결 설정",lambda:self.show("settings"))
+            connect.configure(style="Room.TButton");connect.pack(side="right")
         metrics=tk.Frame(self.content,bg=BG);metrics.pack(side="bottom",fill="x",pady=(6,0),before=top)
         m,i=self.store.growth_stats()
         for label,value,icon,target in [("발견한 지식",k,"✦","library"),("소장품",g,"◇","collection"),("생각 기록",n,"✎","notes"),("성장 완료",m+i,"✧","growth")]:
