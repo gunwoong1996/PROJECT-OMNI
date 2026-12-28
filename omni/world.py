@@ -31,7 +31,7 @@ SPACES=(
     Space("world_observatory","천문대","map",(1,0),(Action("map","지식 우주",.52,.51),)),
     Space("world_training","훈련장","skills",(0,1),(Action("activity","성실함의 기록",.16,.68),Action("growth","두 세계의 성장",.48,.49),Action("skills","인생 스킬트리",.50,.77),Action("journey","미지의 여정",.83,.36))),
     Space("world_museum","박물관","honor",(1,1),(Action("collection","소장품 전시장",.23,.48),Action("honor","명예의 전당",.76,.42))),
-    Space("world_archive","인생 기록관","timeline",(0,2),(Action("profile","나의 인물도감",.18,.35),Action("timeline","인생 연대기",.49,.40),Action("philosophy","나의 철학",.50,.72),Action("proof","나를 증명하기",.82,.44))),
+    Space("world_archive","인생 기록관","timeline",(0,2),(Action("profile","나의 인물도감",.17,.69),Action("timeline","인생 연대기",.49,.40),Action("philosophy","나의 철학",.50,.72),Action("proof","나를 증명하기",.82,.44))),
 )
 BY_KEY={s.key:s for s in SPACES}
 MAP=Space("world_map","세계 지도","map",(1,2),(
@@ -86,15 +86,15 @@ def hit(hotspots,x,y):
 class Scene(tk.Canvas):
     """Stable, resize-aware object markers; only widget-level pointer bindings."""
     def __init__(self,parent,space,callback,phase="밤",font="Malgun Gothic"):
-        super().__init__(parent,bg="#171f2b",highlightthickness=0,bd=0,height=180)
+        super().__init__(parent,bg=parent.cget("bg"),highlightthickness=0,bd=0,height=180)
         self.space=space;self.callback=callback;self.phase=phase;self.font=font
-        self.hotspots={};self.hover=None;self.markers={};self.photo=None
+        self.hotspots={};self.labels={};self.hover=None;self.markers={};self.photo=None
         self.bind("<Configure>",self.draw)
         self.bind("<Motion>",self.motion);self.bind("<Leave>",lambda e:self.highlight(None))
         self.bind("<Button-1>",self.click)
     def draw(self,event=None):
         w,h=max(1,self.winfo_width()),max(1,self.winfo_height())
-        self.delete("all");self.hotspots={};self.markers={};self.hover=None
+        self.delete("all");self.hotspots={};self.labels={};self.markers={};self.hover=None
         self.configure(cursor="")
         try:
             im=artwork(self.space.key,self.phase)
@@ -117,13 +117,16 @@ class Scene(tk.Canvas):
             x1,y1,x2,y2=self.bbox(label)
             bg=self.create_rectangle(x1-5,y1-2,x2+5,y2+2,fill="#202b38",outline="#9d8057")
             self.tag_lower(bg,label)
+            self.labels[action.page]=(x1-5,y1-2,x2+5,y2+2)
     def highlight(self,target):
         if target==self.hover:return
         if self.hover in self.markers:self.itemconfigure(self.markers[self.hover],fill="#1b2934")
         self.hover=target
         if target in self.markers:self.itemconfigure(self.markers[target],fill="#a7793b")
         self.configure(cursor="hand2" if target else "")
-    def motion(self,e):self.highlight(hit(self.hotspots,e.x,e.y))
+    def target_at(self,x,y):
+        return hit(self.hotspots,x,y) or next((p for p,(x1,y1,x2,y2) in self.labels.items() if x1<=x<=x2 and y1<=y<=y2),None)
+    def motion(self,e):self.highlight(self.target_at(e.x,e.y))
     def click(self,e):
-        target=hit(self.hotspots,e.x,e.y)
+        target=self.target_at(e.x,e.y)
         if target:self.callback(target)
