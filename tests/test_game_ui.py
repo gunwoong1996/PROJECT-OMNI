@@ -1,5 +1,6 @@
 """Check that visible action controls update the game immediately."""
 import tempfile
+import time
 import tkinter as tk
 import unittest
 from pathlib import Path
@@ -55,6 +56,33 @@ class GameUiTests(unittest.TestCase):
                     self.assertTrue(any(isinstance(v,ttk.Button) and v.winfo_ismapped() for v in descendants(w.content)))
                     self.assertTrue(any(isinstance(v,tk.Canvas) and getattr(v,"_omni_photo",None) for v in descendants(w.content)))
                 w.phase=original_phase;w.show("home");w.update()
+                # Live animation: change pixels without creating canvas items;
+                # redraw/resize and navigation cancel the previous timer.
+                room=next(v for v in descendants(w.content) if isinstance(v,tk.Canvas) and getattr(v,"_omni_photo",None))
+                anim=room._omni_animator
+                self.assertTrue(anim.active)
+                count=len(room.find_all())
+                initial=anim.frames
+                time.sleep(.18);w.update()
+                self.assertGreater(anim.frames,initial)
+                self.assertEqual(len(room.find_all()),count)
+                from omni.art import room_image
+                room_image(room,w.phase,False,w.show,w.season)
+                self.assertFalse(anim.active);self.assertIsNone(anim.job)
+                anim=room._omni_animator
+                w.show("notes");w.update_idletasks()
+                self.assertFalse(anim.active);self.assertIsNone(anim.job)
+                w.show("settings");w.update_idletasks()
+                toggle=next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="서재 효과: 켜짐")
+                self.assertTrue(toggle.winfo_ismapped())
+                toggle.invoke();w.update_idletasks()
+                self.assertEqual(w.store.get("room_animation"),"0")
+                w.show("home");w.update_idletasks()
+                room=next(v for v in descendants(w.content) if isinstance(v,tk.Canvas) and getattr(v,"_omni_photo",None))
+                self.assertIsNone(room._omni_animator)
+                w.show("settings");w.update_idletasks()
+                next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="서재 효과: 꺼짐").invoke()
+                self.assertEqual(w.store.get("room_animation"),"1")
                 # Exercise every illustrated hotspot before any knowledge or
                 # gifts exist, and repeatedly cross the marker and tooltip edge.
                 errors=[]
@@ -72,6 +100,7 @@ class GameUiTests(unittest.TestCase):
                         self.assertEqual(room.cget("cursor"),"hand2")
                         self.assertEqual(len(room.find_all()),count)
                         self.assertEqual(len(room.find_withtag("hot-tip")),2)
+                    time.sleep(.14);w.update_idletasks()
                     room.event_generate("<Leave>")
                     self.assertIsNone(room._omni_hover)
                     self.assertEqual(room.cget("cursor"),"")
@@ -150,6 +179,7 @@ class GameUiTests(unittest.TestCase):
                 w.day=(date.fromisoformat(w.day)+timedelta(days=7)).isoformat()
                 w.show("review");w.update()
                 self.assertTrue(any(isinstance(v,tk.Label) and "미개봉 복습 편지 1개" in v.cget("text") for v in descendants(w.content)))
+                self.assertFalse(errors,errors)
             finally:
                 w.store.close();w.destroy()
 

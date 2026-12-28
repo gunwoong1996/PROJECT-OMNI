@@ -8,6 +8,7 @@ from PIL import Image, ImageTk, ImageEnhance
 from .core import CATEGORIES
 from .room import draw_room
 from .season_art import layer
+from . import room_animation
 from functools import lru_cache
 
 BASE = Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent.parent)) / "assets"
@@ -23,12 +24,12 @@ def retriever(phase):
     factor={"아침":1.0,"낮":1.03,"저녁":.84,"밤":.65}.get(phase,1)
     return ImageEnhance.Brightness(dog).enhance(factor)
 
-def room_panel(atlas,phase,season="여름"):
+def room_panel(atlas,phase,season="여름",include_dog=True):
     ix,iy=PHASES.get(phase,(1,1));aw,ah=atlas.size
     panel=atlas.crop((ix*aw//2,iy*ah//2,(ix+1)*aw//2,(iy+1)*ah//2)).convert("RGBA")
     if season!="여름":panel.alpha_composite(layer(season,phase),(250,0))
     dog=retriever(phase)
-    if dog is not None:
+    if include_dog and dog is not None:
         panel.alpha_composite(dog,DOG_POSITION)
     return panel
 
@@ -42,9 +43,18 @@ def room_hotspot_at(hotspots,x,y):
                 if abs(x-hx)<=HOT_RADIUS and abs(y-hy)<=HOT_RADIUS]
     return min(candidates)[1] if candidates else None
 
-def room_image(canvas,phase,has_gift,callback,season="여름"):
+def room_image(canvas,phase,has_gift,callback,season="여름",animated=True,weather_code=lambda:None):
     """Keep the original aspect ratio; use stable canvas-level pointer events."""
     source=BASE/"room_atlas.webp"
+    previous=getattr(canvas,"_omni_animator",None)
+    if previous is not None:previous.stop()
+    canvas._omni_animator=None
+    if not getattr(canvas,"_omni_animation_bound",False):
+        def cancel_animation(e):
+            controller=getattr(canvas,"_omni_animator",None)
+            if controller is not None:controller.stop()
+        canvas.bind("<Destroy>",cancel_animation,add="+")
+        canvas._omni_animation_bound=True
     # Clear only our widget-level bindings when redrawing or using fallback art.
     for event,func_id in getattr(canvas,"_omni_room_bindings",{}).items():
         canvas.unbind(event,func_id)
@@ -65,7 +75,7 @@ def room_image(canvas,phase,has_gift,callback,season="여름"):
         canvas.delete("all")
         canvas._omni_photo=photo
         x=(w-size[0])/2;y=(h-size[1])/2
-        canvas.create_image(x,y,image=photo,anchor="nw")
+        image_item=canvas.create_image(x,y,image=photo,anchor="nw")
         markers={}
         for u,v,label,target in ROOM_HOTSPOTS:
             px=x+u*size[0];py=y+v*size[1];tag="hot-"+target
@@ -106,6 +116,9 @@ def room_image(canvas,phase,has_gift,callback,season="여름"):
                 callback(target)
                 return "break"
         canvas._omni_room_bindings={event:canvas.bind(event,handler) for event,handler in (("<Motion>",motion),("<Leave>",lambda e:hover(None)),("<Button-1>",click))}
+        if animated:
+            base=room_panel(canvas._omni_atlas,phase,season,include_dog=False)
+            canvas._omni_animator=room_animation.Controller(canvas,room_animation.Scene(base,retriever(phase),phase,has_gift),size,image_item,weather_code)
     except (OSError,ValueError):draw_room(canvas,phase,has_gift,callback,season)
 
 PLANETS=[("#81a89d","#bcddc5"),("#bc9269","#e9bc8e"),("#6689b5","#a5c9e5"),("#a190c2","#d3bce9"),

@@ -254,7 +254,11 @@ class Omni(tk.Tk,CloudUI):
         art=tk.Canvas(scene,bg=PAPER,highlightthickness=0,height=240)
         art.pack(fill="both",expand=True,padx=10,pady=(10,0))
         pending=self.store.rows("SELECT 1 FROM gifts WHERE claimed=0 AND day<=?",(self.day,))
-        art.bind("<Configure>",lambda e:room_image(art,self.phase,bool(pending),self.show,self.season))
+        def room_weather():
+            current=self.weather_current
+            return current.code if current and current.fresh(core.now()) else None
+        art.bind("<Configure>",lambda e:room_image(art,self.phase,bool(pending),self.show,self.season,
+            animated=self.store.get("room_animation","1")!="0",weather_code=room_weather))
         controls=tk.Frame(scene,bg=PAPER,padx=8,pady=10);controls.pack(fill="x")
         for idx,(text,page) in enumerate([("책상","learn"),("망원경","map"),("선물","gift"),("일기장","notes")]):
             button=self.button(controls," "+text,lambda p=page:self.show(p))
@@ -801,6 +805,12 @@ class Omni(tk.Tk,CloudUI):
         self.button(update_row,"업데이트 확인",self.check_update).pack(side="left")
         if self.available_update:self.button(update_row,"새 버전 설치",self.install_update,True).pack(side="left",padx=5)
         self.button(update_row,"닉네임 설정",self.edit_nickname).pack(side="right")
+        animation_enabled=self.store.get("room_animation","1")!="0"
+        def toggle_animation():
+            self.store.set("room_animation","0" if animation_enabled else "1")
+            self.status.set("서재 애니메이션 "+("꺼짐" if animation_enabled else "켜짐"))
+            self.show("settings")
+        self.button(update_row,"서재 효과: "+("켜짐" if animation_enabled else "꺼짐"),toggle_animation).pack(side="right",padx=4)
 
         self.cloud_settings(self.content)
         self.label(self.content,"ChatGPT 구독 연결",13,True).pack(anchor="w")

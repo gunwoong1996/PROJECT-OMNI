@@ -40,6 +40,10 @@ def main():
                         time.sleep(.08);w.update()
                     x,y=w.winfo_rootx(),w.winfo_rooty()
                     im=ImageGrab.grab(bbox=(x,y,x+w.winfo_width(),y+w.winfo_height()))
+                    if page=="home":
+                        for _ in range(10):
+                            time.sleep(.08);w.update()
+                        ImageGrab.grab(bbox=(x,y,x+w.winfo_width(),y+w.winfo_height())).save(out/(name+"-motion.png"))
                 im.save(out/(name+".png"))
                 print(name,im.size)
             snap("home-night","home")
