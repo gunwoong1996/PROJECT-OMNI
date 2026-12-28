@@ -34,6 +34,39 @@ class GameUiTests(unittest.TestCase):
                 self.assertTrue(w._omni_button_skins)
                 self.assertTrue(w._omni_icons)
                 self.assertTrue(w._omni_card_corners)
+                from omni import daily_event,life
+                event=daily_event.for_day(w.day)
+                next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="오늘의 사건").invoke();w.update()
+                self.assertEqual(w.page,"daily_event")
+                picks=[v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="이 길 선택"]
+                self.assertEqual(len(picks),2)
+                # Every event has a route using a manual activity or a note.
+                index=next(i for i,c in enumerate(event.choices) if c.metric!="learn")
+                picks[index].invoke();w.update()
+                claim=next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="특별 보상 받기")
+                self.assertTrue(claim.instate(["disabled"]))
+                self.assertGreaterEqual(claim.winfo_height(),claim.winfo_reqheight())
+                choice=event.choices[index]
+                if choice.metric=="note":
+                    w.store.note("테스트 사건")
+                    note_id=w.store.rows("SELECT id FROM notes ORDER BY id DESC")[0][0]
+                else:
+                    category={"study":"공부","work":"업무","exercise":"운동","life":"생활","minutes":"업무"}[choice.metric]
+                    rec=life.put_activity(w.store,w.day,category,"사건 완료",60,0,"",w.day)
+                w.show("daily_event");w.update()
+                claim=next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="특별 보상 받기")
+                self.assertFalse(claim.instate(["disabled"]));before=w.store.stats();claim.invoke();w.update()
+                self.assertEqual(w.store.stats(),before);self.assertIsNotNone(w._reward_box)
+                self.assertEqual(daily_event.state(w.store,w.day)[3],"보상 수령 완료")
+                self.assertFalse(daily_event.claim(w.store,w.day,w.day))
+                next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="수집록 열기").invoke();w.update()
+                self.assertEqual(w.page,"event_journal")
+                self.assertTrue(any(isinstance(v,tk.Label) and v.cget("text")==event.souvenir for v in descendants(w.content)))
+                # Remove test fixtures physically to preserve legacy regression assertions.
+                if choice.metric=="note":
+                    with w.store.db:w.store.db.execute("DELETE FROM notes WHERE id=?",(note_id,))
+                else:life.delete_activity(w.store,rec["id"])
+                w.show("home");w.update()
                 connect=next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="AI 연결 설정")
                 self.assertTrue(connect.winfo_ismapped())
                 self.assertGreaterEqual(connect.winfo_height(),connect.winfo_reqheight())

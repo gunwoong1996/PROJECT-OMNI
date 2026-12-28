@@ -52,7 +52,7 @@ def order(store):
     return list(dict.fromkeys([k for k in raw if isinstance(k,str) and k in BY_KEY]+list(NAV_KEYS))) if isinstance(raw,list) else list(NAV_KEYS)
 
 def destination(page):
-    return page if page in BY_KEY else "world_training" if page=="character" else "home" if page=="decor" else PAGE_SPACE.get(page)
+    return page if page in BY_KEY else "world_training" if page=="character" else "home" if page in ("decor","daily_event","event_journal") else PAGE_SPACE.get(page)
 
 def page_status(store,today):
     k,g,n,lv,xp=store.stats()

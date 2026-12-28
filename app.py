@@ -13,7 +13,7 @@ from omni import core, ai, chatgpt, local_ai, provider, updater, __version__
 from omni.art import room_image, galaxy
 from omni import knowledge_art, collectible_art, weather, knowledge, sources
 from PIL import Image, ImageTk
-from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio, world, character, decor
+from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio, world, character, decor, daily_event
 from omni.cloud_ui import CloudUI
 
 FONT="Malgun Gothic"
@@ -283,7 +283,10 @@ class Omni(tk.Tk,CloudUI):
         if self.page=="home":self.show("world_map")
         elif dest and dest!=self.page:self.show(dest)
     def view_world_map(self):
-        self.heading("별빛 마을","방문할 건물의 빛나는 표식을 선택해 보세요.")
+        head=tk.Frame(self.content,bg=BG);head.pack(fill="x")
+        self.label(head,"별빛 마을",23,True).pack(side="left")
+        self.button(head,"오늘의 사건",lambda:self.show("daily_event"),True).pack(side="right")
+        self.label(self.content,"방문할 건물의 빛나는 표식을 선택해 보세요.",10,fg=MUTED).pack(anchor="w",pady=(3,8))
         bar=tk.Frame(self.content,bg=BG);bar.pack(side="bottom",fill="x",pady=(6,0))
         for col in range(3):bar.columnconfigure(col,weight=1,uniform="map")
         for idx,key in enumerate(world.order(self.store)):
@@ -331,7 +334,7 @@ class Omni(tk.Tk,CloudUI):
         if day_changed:
             self.store.sync(day);self.store.prepare_review(day)
         if changed:
-            if self.page in ("home","growth","learn","gift","map","review","profile","activity","world_map","character","decor") or self.page in world.BY_KEY:
+            if self.page in ("home","growth","learn","gift","map","review","profile","activity","world_map","character","decor","daily_event","event_journal") or self.page in world.BY_KEY:
                 self.show(self.page)
             if day_changed:self.auto()
         self.cloud_tick()
@@ -360,7 +363,7 @@ class Omni(tk.Tk,CloudUI):
         self.dismiss_reward()
         if self.cloud_pending and page!="settings":page="settings"
         self.page=page;self.recolor();self._nav_auto_expand=True;self._nav_scroll_to_page=True
-        name=world.BY_KEY[page].title if page in world.BY_KEY and page!="home" else "별빛 마을" if page=="world_map" else "캐릭터 상태" if page=="character" else "서재 꾸미기" if page=="decor" else next((title for key,_,title in NAV_ITEMS if key==page),"OMNI")
+        name=world.BY_KEY[page].title if page in world.BY_KEY and page!="home" else "별빛 마을" if page=="world_map" else "캐릭터 상태" if page=="character" else "서재 꾸미기" if page=="decor" else "오늘의 사건" if page=="daily_event" else "사건 수집록" if page=="event_journal" else next((title for key,_,title in NAV_ITEMS if key==page),"OMNI")
         self.header_title.configure(text=name)
         dest=world.destination(page)
         if dest and dest!=page:
@@ -427,6 +430,10 @@ class Omni(tk.Tk,CloudUI):
         heading=tk.Frame(self.content,bg=BG);heading.pack(fill="x")
         self.label(heading,"나만의 작은 서재",23,True).pack(side="left")
         self.button(heading,"서재 꾸미기",lambda:self.show("decor")).pack(side="right")
+        event,entry,_,event_status=daily_event.state(self.store,self.day)
+        event_text="오늘의 사건 ✓" if entry and entry["claimed"] else "오늘의 사건 · 보상" if event_status=="보상 수령 가능" else "오늘의 사건"
+        event_button=self.button(heading,event_text,lambda:self.show("daily_event"),not (entry and entry["claimed"]))
+        event_button.pack(side="right",padx=(0,6))
         self.label(self.content,f"{self.season} · {self.phase}의 작은 방 · 매일 새로운 지식 3개가 도착합니다.",10,fg=MUTED).pack(anchor="w",pady=(3,8))
         top=tk.Frame(self.content,bg=BG);top.pack(fill="both",expand=True)
         scene=self.card(top,rounded=True);scene.pack(side="left",fill="both",expand=True,padx=(0,12))
@@ -658,6 +665,118 @@ class Omni(tk.Tk,CloudUI):
         try:im=character.portrait(rank,decor.load(self.store)["gender"]).resize((size,size),Image.Resampling.NEAREST)
         except (OSError,ValueError):im=rpg_ui.emblem(2).resize((size,size),Image.Resampling.NEAREST)
         return ImageTk.PhotoImage(im,master=master)
+    def event_photo(self,key,size,master):
+        try:
+            im=daily_event.illustration(key);scale=min(size[0]/im.width,size[1]/im.height)
+            im=im.resize((max(1,int(im.width*scale)),max(1,int(im.height*scale))),Image.Resampling.NEAREST)
+        except (OSError,ValueError):im=rpg_ui.emblem(4)
+        return ImageTk.PhotoImage(im,master=master)
+
+    def event_reward(self,event):
+        self.dismiss_reward()
+        box=tk.Frame(self.main,bg="#202637",highlightbackground="#D4B483",highlightthickness=2,padx=6,pady=6);self._reward_box=box
+        box.place(relx=1,rely=1,x=-18,y=-36,anchor="se",width=330,height=100)
+        art=tk.Canvas(box,width=80,height=80,bg="#202637",highlightthickness=0);art.pack(side="left")
+        art._photo=self.event_photo(event.key,(68,68),art);art.create_image(40,40,image=art._photo)
+        info=tk.Frame(box,bg="#202637");info.pack(side="left",fill="both",expand=True,padx=5)
+        self.label(info,"특별 보상 획득",10,True,fg="#F5D6A1",bg="#202637").pack(anchor="w")
+        self.label(info,f"별빛 조각 +{daily_event.RARITIES[event.rarity][2]}",16,True,fg="#FFE9B8",bg="#202637").pack(anchor="w")
+        self.label(info,event.souvenir,10,fg="#C8D1DF",bg="#202637").pack(anchor="w")
+        for widget in (box,art,info,*info.winfo_children()):
+            widget.configure(cursor="hand2");widget.bind("<Button-1>",lambda e:self.dismiss_reward())
+        def frame(n=0):
+            if self._reward_box is not box:return
+            art.delete("spark")
+            for x,y,size,color in rpg_ui.particle_frame(n):art.create_rectangle(x,y,x+size,y+size,fill=color,outline="",tags="spark")
+            if n<26:self._reward_job=self.after(40,lambda:frame(n+1))
+            else:self._reward_job=self.after(1800,self.dismiss_reward)
+        frame()
+
+    def view_daily_event(self):
+        day=self.day
+        event,entry,value,status=daily_event.state(self.store,day)
+        counts,shards=daily_event.collection(daily_event.load(self.store))
+        rarity,color,amount=daily_event.RARITIES[event.rarity];color=color if self.phase=="밤" else ACC
+        head=tk.Frame(self.content,bg=BG);head.pack(fill="x")
+        self.label(head,"오늘의 사건",23,True).pack(side="left")
+        self.button(head,"사건 수집록",lambda:self.show("event_journal")).pack(side="right")
+        self.label(self.content,"매일 자정에 새로운 사건 · 선택과 실제 기록으로 특별 보상 획득",10,fg=MUTED).pack(anchor="w",pady=(3,8))
+        split=tk.Frame(self.content,bg=BG);split.pack(fill="both",expand=True)
+        left=self.card(split,rounded=True,padx=10,pady=8);left.pack(side="left",fill="both",expand=True,padx=(0,8))
+        line=tk.Frame(left,bg=PAPER);line.pack(fill="x")
+        self.label(line,rarity+" 사건",10,True,fg=color).pack(side="left")
+        self.label(line,"별빛 조각 "+str(shards)+"개 보유",9,fg=MUTED).pack(side="right")
+        self.label(left,event.title,18,True,wraplength=340,justify="left").pack(anchor="w",pady=(3,4))
+        bottom=tk.Frame(left,bg=PAPER);bottom.pack(side="bottom",fill="x")
+        self.label(bottom,event.story,11,fg=INK,wraplength=340,justify="left").pack(anchor="w",pady=(3,5))
+        self.label(bottom,f"보상  ·  별빛 조각 +{amount}  ·  {event.souvenir}",10,True,fg=color,wraplength=340,justify="left").pack(anchor="w")
+        canvas=tk.Canvas(left,bg=PAPER,highlightthickness=0,height=100);canvas.pack(fill="both",expand=True)
+        def draw(e):
+            canvas._photo=self.event_photo(event.key,(max(1,e.width),max(1,e.height)),canvas)
+            canvas.delete("all");canvas.create_image(e.width/2,e.height/2,image=canvas._photo)
+        canvas.bind("<Configure>",draw)
+        right=self.card(split,rounded=True,padx=10,pady=9);right.pack(side="right",fill="both",expand=True)
+        self.label(right,status,13,True,fg=ACC).pack(anchor="w")
+        self.label(right,"이미 오늘 완료한 활동도 인정됩니다.",9,fg=MUTED).pack(anchor="w",pady=(2,7))
+        def choose(index):
+            if self.day!=day:return self.show("daily_event")
+            daily_event.choose(self.store,day,index,self.day);self.show("daily_event")
+        def claim():
+            if self.day!=day:return self.show("daily_event")
+            if daily_event.claim(self.store,day,self.day):
+                self.show("daily_event");self.event_reward(event)
+            else:self.show("daily_event")
+        for i,choice in enumerate(event.choices):
+            selected=bool(entry and entry["choice"]==i)
+            done=bool(entry and entry["claimed"])
+            p=daily_event.progress(self.store,day,choice)
+            card=tk.Frame(right,bg=SOFT,highlightthickness=1,highlightbackground=ACC if selected else LINE,padx=8,pady=6)
+            card.pack(fill="x",pady=(0,6))
+            row=tk.Frame(card,bg=SOFT);row.pack(fill="x")
+            self.label(row,choice.label,10,True,bg=SOFT).pack(side="left")
+            self.label(row,f"{min(choice.amount,p)}/{choice.amount}{choice.unit}",9,True,fg=ACC,bg=SOFT).pack(side="right")
+            rpg_ui.PixelMeter(card,100*min(p,choice.amount)/choice.amount,SOFT,ACC,PAPER,ui_theme.mix(ACC,"#ffffff",.35)).pack(fill="x",pady=(3,3))
+            row2=tk.Frame(card,bg=SOFT);row2.pack(fill="x")
+            button=self.button(row2,"선택됨" if selected else "이 길 선택",lambda idx=i:choose(idx),selected);button.configure(style="Accent.TButton" if selected else "Room.TButton");button.pack(side="left")
+            if done or selected:button.state(["disabled"])
+            jump=self.button(row2,"기록하러 가기",lambda target=choice.target:self.show(target));jump.configure(style="Room.TButton");jump.pack(side="right")
+        if entry and entry["claimed"]:
+            self.label(right,"오늘의 특별 보상을 획득했습니다!",11,True,fg=ACC,wraplength=300,justify="left").pack(anchor="w",pady=(5,2))
+            self.button(right,"수집록 열기",lambda:self.show("event_journal"),True).pack(fill="x",pady=4)
+        else:
+            claim_btn=self.button(right,"특별 보상 받기",claim,True);claim_btn.pack(fill="x",pady=(4,3))
+            if status!="보상 수령 가능":claim_btn.state(["disabled"])
+            self.label(right,"수령 전에는 선택을 변경할 수 있습니다.",9,fg=MUTED,wraplength=300).pack(anchor="w")
+        self.label(right,"하루 1회 · 놓쳐도 불이익 없음",9,fg=MUTED).pack(side="bottom",anchor="w",pady=(4,0))
+
+    def view_event_journal(self):
+        data=daily_event.load(self.store);counts,shards=daily_event.collection(data)
+        head=tk.Frame(self.content,bg=BG);head.pack(fill="x")
+        self.label(head,"사건 수집록",23,True).pack(side="left")
+        self.button(head,"오늘의 사건",lambda:self.show("daily_event"),True).pack(side="right")
+        self.label(self.content,f"별빛 조각 {shards}개 · 기념품 {sum(n>0 for n in counts.values())}/6종 · 완료 {sum(counts.values())}회",10,fg=MUTED).pack(anchor="w",pady=(3,8))
+        foot=tk.Frame(self.content,bg=BG);foot.pack(side="bottom",fill="x",pady=(6,0))
+        recent=next((d for d,r in sorted(data.items(),reverse=True) if r["claimed"]),None)
+        self.label(foot,("최근 여정: "+recent+" · "+daily_event.BY_KEY[data[recent]["event"]].title) if recent else "아직 완료된 사건이 없습니다.",9,fg=MUTED).pack(anchor="w")
+        self.label(foot,"게임 속 가상 기념품 · 현실 소장품이나 성장 EXP와 별개",9,fg=MUTED).pack(anchor="w")
+        grid=tk.Frame(self.content,bg=BG);grid.pack(fill="both",expand=True)
+        for i in range(3):grid.columnconfigure(i,weight=1,uniform="souvenir")
+        for i in range(2):grid.rowconfigure(i,weight=1,uniform="souvenir")
+        for i,event in enumerate(daily_event.EVENTS):
+            n=counts[event.key];rarity,color,_=daily_event.RARITIES[event.rarity];color=color if self.phase=="밤" else ACC
+            card=self.card(grid,rounded=True,padx=7,pady=6);card.grid(row=i//3,column=i%3,sticky="nsew",padx=3,pady=3)
+            line=tk.Frame(card,bg=PAPER);line.pack(fill="x")
+            self.label(line,rarity,9,True,fg=color).pack(side="left")
+            self.label(line,f"{n}회 획득" if n else "미발견",9,fg=MUTED).pack(side="right")
+            self.label(card,event.souvenir if n else "미발견 기념품",11,True).pack(side="bottom",pady=(3,0))
+            canvas=tk.Canvas(card,bg=PAPER,highlightthickness=0,height=50);canvas.pack(fill="both",expand=True)
+            def draw(e,c=canvas,item=event,discovered=bool(n)):
+                if discovered:
+                    c._photo=self.event_photo(item.key,(max(1,e.width),max(1,e.height)),c)
+                else:c._photo=ImageTk.PhotoImage(rpg_ui.emblem(2),master=c)
+                c.delete("all");c.create_image(e.width/2,e.height/2,image=c._photo)
+            canvas.bind("<Configure>",draw)
+
     def view_decor(self):
         from omni.art import room_panel,BASE
         state=character.calculate(self.store,self.day);appearance=decor.load(self.store)

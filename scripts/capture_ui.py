@@ -8,7 +8,7 @@ from datetime import date,timedelta
 from PIL import ImageGrab
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import app
-from omni import core,life,life_expansion,life_story,decor,character
+from omni import core,life,life_expansion,life_story,decor,character,daily_event
 
 def main():
     out=Path("ui-preview");out.mkdir(exist_ok=True)
@@ -58,6 +58,19 @@ def main():
             snap("character-day","character","낮")
             snap("home-night","home")
             snap("home-day","home","낮")
+            snap("event-new","daily_event")
+            event=daily_event.for_day(day)
+            idx=next(i for i,c in enumerate(event.choices) if c.metric!="learn")
+            daily_event.choose(s,day,idx,day)
+            snap("event-in-progress","daily_event","낮")
+            choice=event.choices[idx]
+            if choice.metric=="note":s.note("예시 사건 기록")
+            else:life.put_activity(s,day,{"study":"공부","work":"업무","exercise":"운동","life":"생활","minutes":"업무"}[choice.metric],"예시 사건 활동",60,0,"",day)
+            snap("event-ready","daily_event")
+            daily_event.claim(s,day,day)
+            snap("event-done","daily_event")
+            snap("event-journal","event_journal")
+            snap("event-journal-day","event_journal","낮")
             decor.set_gender(s,"female")
             total=character.calculate(s,day).total
             for key in ("tomes","plant","globe"):decor.toggle(s,key,total)
