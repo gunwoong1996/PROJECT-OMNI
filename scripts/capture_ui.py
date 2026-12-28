@@ -54,10 +54,15 @@ def main():
             snap("world-map","world_map")
             # The walk screenshot uses the live timer and click route, not a fabricated frame.
             sc=w.world_scene;x,y=map(round,sc.map_point(village.NODES["bridge"]))
-            sc.event_generate("<Button-1>",x=x,y=y)
-            for _ in range(12):time.sleep(.06);w.update()
+            with patch("omni.core.now",return_value=core.now().replace(hour=22)):
+                sc.event_generate("<Button-1>",x=x,y=y)
+                for _ in range(12):time.sleep(.06);w.update()
             x,y=w.winfo_rootx(),w.winfo_rooty();ImageGrab.grab(bbox=(x,y,x+w.winfo_width(),y+w.winfo_height())).save(out/"village-walking.png")
             snap("village-day","world_map","낮")
+            snap("adventure-today","adventure")
+            w._adventure_mode="rewards";snap("adventure-rewards","adventure","낮")
+            w._adventure_mode="today";w.open_guide("guide_home");snap("companion","guide")
+            w.open_guide("guide_library");snap("village-guide","guide","낮")
             for space in ("world_library","world_observatory","world_training","world_museum","world_archive"):
                 snap(space,space)
             snap("character-night","character")
@@ -105,6 +110,7 @@ def main():
             snap("proof","proof")
             snap("skills","skills")
             snap("honor","honor")
+            w._honor_mode="gallery";snap("honor-gallery","honor");w._honor_mode="records"
             w._honor_mode="badges";snap("honor-badges","honor","낮");w._honor_mode="records"
 
             w.library_selected=s.rows("SELECT id FROM knowledge ORDER BY id LIMIT 1 OFFSET 1")[0][0]

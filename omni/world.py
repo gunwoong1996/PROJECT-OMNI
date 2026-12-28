@@ -8,7 +8,7 @@ import time
 import math
 import tkinter as tk
 from PIL import Image, ImageTk
-from . import life, life_expansion, life_story, village
+from . import life, life_expansion, life_story, village, adventure
 
 ASSETS=Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent.parent))/"assets"
 
@@ -143,10 +143,12 @@ class VillageScene(Scene):
     key bindings, nested event loops, fullscreen capture, or state writes.
     """
     KEYS={"left":(-1,0),"a":(-1,0),"right":(1,0),"d":(1,0),"up":(0,-1),"w":(0,-1),"down":(0,1),"s":(0,1)}
-    def __init__(self,parent,callback,phase="밤",font="Malgun Gothic",gender="male",rank=0,start="home",status=None,remember=None,animated=True):
+    def __init__(self,parent,callback,phase="밤",font="Malgun Gothic",gender="male",rank=0,start="home",status=None,remember=None,animated=True,guide=None,accessory=0):
         super().__init__(parent,MAP,callback,phase,font)
         self.walker=village.Walker(start);self.gender=gender;self.rank=rank
         self.status=status or (lambda text:None);self.remember=remember or (lambda node:None)
+        self.guide=guide;self.accessory=accessory;self.dog_photos={};self.npc_boxes={};self.npc_photos=[]
+        self.trail=[self.walker.position];self.dog_position=self.walker.position;self.dog_facing="right"
         self.animated=animated;self.held_keys=set();self.destination=None;self.sprite_photos={}
         self._job=None;self._closed=False;self._last=time.monotonic();self._last_node=None;self._last_caption=None
         self._sprite_item=None;self._sprite_key=None
@@ -163,13 +165,27 @@ class VillageScene(Scene):
         return (x-ox)*village.WIDTH/w,(y-oy)*village.HEIGHT/h
     def draw(self,event=None):
         super().draw(event)
-        self.sprite_photos={};self._sprite_key=None
+        self.sprite_photos={};self._sprite_key=None;self.dog_photos={};self.npc_boxes={};self.npc_photos=[]
         # Ambient objects and travel ring are allocated only on resize.
         self._lights=[self.create_oval(0,0,0,0,outline="",fill="#f4db99",state="hidden") for _ in range(5)]
         self._petals=[self.create_rectangle(0,0,0,0,outline="",fill="#f5c0ce",state="hidden") for _ in range(6)]
         self._ripples=[self.create_line(0,0,0,0,fill="#b3dce8",width=1,state="hidden") for _ in range(3)]
         self._ring=self.create_oval(0,0,0,0,outline="#f3d390",width=2,state="hidden")
         self._shadow=self.create_oval(0,0,0,0,fill="#2b2730",outline="")
+        self._dog_item=self.create_image(0,0,anchor="s")
+        if self.guide:
+            _,_,w,h=self.view_rect
+            size=max(22,round(34*min(w/village.WIDTH,h/village.HEIGHT)))
+            for key,node in adventure.FIELD_GUIDES.items():
+                x,y=self.map_point(village.NODES[node])
+                # Stand on the verge, allowing the player to use the original lane.
+                x+=14;y-=5
+                pic=ImageTk.PhotoImage(village.sprite("female" if key in ("guide_library","guide_museum") else "male",2,"down",0).resize((round(size*.75),size),Image.Resampling.NEAREST),master=self)
+                self.npc_photos.append(pic)
+                self.create_image(x,y,image=pic,anchor="s")
+                self.create_oval(x-6,y-size-11,x+6,y-size+1,fill="#263746",outline="#eed49d")
+                self.create_text(x,y-size-5,text="!",font=(self.font,8,"bold"),fill="#ffe6b4")
+                self.npc_boxes[key]=(x-11,y-size-12,x+11,y+3)
         self._sprite_item=self.create_image(0,0,anchor="s")
         self._hint_bg=self.create_rectangle(0,0,0,0,fill="#25313b",outline="#edcf96",state="hidden")
         self._hint=self.create_text(0,0,text="E",font=(self.font,8,"bold"),fill="#ffdf9f",state="hidden")
@@ -189,13 +205,15 @@ class VillageScene(Scene):
             self.itemconfigure(self._sprite_item,image=self.sprite_photos[key]);self._sprite_key=key
         self.coords(self._shadow,px-width*.32,py-4,px+width*.32,py+2)
         self.coords(self._sprite_item,px,py)
+        self.paint_dog(height)
         door=self.walker.near_door
-        if door:
+        npc=self.near_guide() if not door else None
+        if door or npc:
             hx=px+width*.65+8;hy=py-height*.42
             self.coords(self._hint_bg,hx-9,hy-7,hx+9,hy+7)
             self.coords(self._hint,hx,hy)
             self.itemconfigure(self._hint_bg,state="normal");self.itemconfigure(self._hint,state="normal")
-            caption="E · "+BY_KEY[door].title+" 입장"
+            caption="E · "+BY_KEY[door].title+" 입장" if door else "E · "+adventure.GUIDES[npc].name+" 대화"
         else:
             self.itemconfigure(self._hint_bg,state="hidden");self.itemconfigure(self._hint,state="hidden")
             caption="이동 중" if self.walker.moving else "길을 따라 탐험"
@@ -208,6 +226,46 @@ class VillageScene(Scene):
         else:
             self.destination=None;self.itemconfigure(self._ring,state="hidden")
         if self.animated:self.ambient(time.monotonic())
+    def near_guide(self):
+        if not self.guide:return None
+        key=min(adventure.FIELD_GUIDES,key=lambda k:village.distance(self.walker.position,village.NODES[adventure.FIELD_GUIDES[k]]))
+        return key if village.distance(self.walker.position,village.NODES[adventure.FIELD_GUIDES[key]])<=23 else None
+    def paint_dog(self,height):
+        # Follow the previously walked path, not a straight line through river.
+        pos=self.walker.position
+        if village.distance(pos,self.trail[-1])>=2:
+            self.trail.append(pos)
+            if len(self.trail)>40:self.trail=self.trail[-40:]
+        remain=27;target=self.trail[0]
+        for a,b in zip(reversed(self.trail[1:]),reversed(self.trail[:-1])):
+            d=village.distance(a,b)
+            if d>=remain:
+                ratio=remain/d;target=(a[0]+(b[0]-a[0])*ratio,a[1]+(b[1]-a[1])*ratio);break
+            remain-=d
+        old=self.dog_position;moving=village.distance(old,target)>.4
+        if abs(target[0]-old[0])>.2:self.dog_facing="right" if target[0]>old[0] else "left"
+        self.dog_position=target
+        width=max(20,round(height*.86));h=max(15,round(width*.75))
+        frame=1+int(self.walker.walked/8)%2 if moving else 0
+        key=(self.dog_facing,frame,width,h)
+        if key not in self.dog_photos:
+            im=adventure.dog(key[0],key[1],self.accessory).resize((width,h),Image.Resampling.NEAREST)
+            self.dog_photos[key]=ImageTk.PhotoImage(im,master=self)
+        self.itemconfigure(self._dog_item,image=self.dog_photos[key])
+        x,y=self.map_point(target)
+        # At spawn, offset the resting dog a few pixels so both are visible.
+        if village.distance(pos,target)<3:x-=width*.8
+        self.coords(self._dog_item,x,y)
+        self.dog_box=(x-width/2,y-h,x+width/2,y)
+    def guide_at(self,x,y):
+        if not self.guide:return None
+        for key,(a,b,c,d) in self.npc_boxes.items():
+            if a<=x<=c and b<=y<=d:return key
+        a,b,c,d=getattr(self,"dog_box",(0,0,0,0))
+        return "guide_home" if a<=x<=c and b<=y<=d else None
+    def motion(self,e):
+        super().motion(e)
+        if not self.hover:self.configure(cursor="hand2" if self.guide_at(e.x,e.y) else "")
     def ambient(self,t):
         # Glints, falling petals and river ripples use stable, bounded items.
         for i,(xx,yy) in enumerate(((272,250),(427,221),(211,322),(57,222),(338,243))):
@@ -237,6 +295,7 @@ class VillageScene(Scene):
         if key in ("e","return","space"):
             target=self.walker.near_door
             if target:self.callback(target)
+            elif self.near_guide():self.guide(self.near_guide())
             return "break"
         if key=="escape":
             self.held_keys.clear();self.walker.cancel_route();self.destination=None;self.paint()
@@ -257,6 +316,8 @@ class VillageScene(Scene):
         target=self.target_at(event.x,event.y)
         if target:
             self.callback(target);return
+        guide=self.guide_at(event.x,event.y)
+        if guide:self.guide(guide);return
         self.focus_set()
         if not hasattr(self,"view_rect"):return
         point=self.logical_point(event.x,event.y)

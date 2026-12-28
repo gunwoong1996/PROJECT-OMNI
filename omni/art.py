@@ -34,7 +34,7 @@ def room_panel(atlas,phase,season="여름",include_dog=True,decorations=()):
         panel.alpha_composite(dog,DOG_POSITION)
     return panel
 
-ROOM_HOTSPOTS=((.36,.67,"오늘의 지식","learn"),(.76,.42,"망원경","map"),(.16,.37,"책장","library"),(.88,.66,"진열장","collection"),(.79,.83,"선물","gift"))
+ROOM_HOTSPOTS=((.36,.67,"오늘의 지식","learn"),(.76,.42,"망원경","map"),(.16,.37,"책장","library"),(.88,.66,"진열장","collection"),(.79,.83,"선물","gift"),(.67,.88,"동행","companion"))
 HOT_RADIUS=12
 
 def room_hotspot_at(hotspots,x,y):

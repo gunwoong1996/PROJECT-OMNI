@@ -13,7 +13,7 @@ from omni import core, ai, chatgpt, local_ai, provider, updater, __version__
 from omni.art import room_image, galaxy
 from omni import knowledge_art, collectible_art, weather, knowledge, sources
 from PIL import Image, ImageTk
-from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio, world, character, decor, daily_event
+from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio, world, character, decor, daily_event, adventure, solar
 from omni.cloud_ui import CloudUI
 
 FONT="Malgun Gothic"
@@ -46,7 +46,7 @@ class Omni(tk.Tk,CloudUI):
         self.reload_device_preferences()
         self.init_cloud()
         self.busy=False; self.results=queue.Queue(); self.attempted=set(); self.login_busy=False; self.update_busy=False; self.available_update=None
-        self.day=""; self.phase=core.phase(core.now().hour); self.page="home"; self.clock=tk.StringVar(); self.date_label=tk.StringVar(); self.time_label=tk.StringVar(); self.login_diagnostic=chatgpt.storage_error(); self.generation_diagnostic=""; self.apply_palette()
+        self.day=""; self.phase=solar.phase(core.now()); self.page="home"; self.clock=tk.StringVar(); self.date_label=tk.StringVar(); self.time_label=tk.StringVar(); self.login_diagnostic=chatgpt.storage_error(); self.generation_diagnostic=""; self.apply_palette()
         self.season=weather.season(core.now().month)
         self.weather_label=tk.StringVar(value=f"{self.season} · 서울 기온 확인 중 · Open-Meteo")
         self.weather_current=None;self.weather_busy=False;self.weather_failed=False;self.weather_next=0
@@ -286,8 +286,10 @@ class Omni(tk.Tk,CloudUI):
         head=tk.Frame(self.content,bg=BG);head.pack(fill="x")
         self.label(head,"별빛 마을",23,True).pack(side="left")
         self.button(head,"오늘의 사건",lambda:self.show("daily_event"),True).pack(side="right")
+        self.button(head,"모험 일지",lambda:self.show("adventure")).pack(side="right",padx=5)
+        self.button(head,"동행",lambda:self.open_guide("guide_home")).pack(side="right")
         hints=tk.Frame(self.content,bg=BG);hints.pack(fill="x",pady=(3,8))
-        self.label(hints,"WASD / 방향키 · 길 클릭 이동 · E 입장",10,fg=MUTED).pack(side="left")
+        self.label(hints,"WASD / 방향키 · 길 클릭 · E 입장/대화",10,fg=MUTED).pack(side="left")
         status=tk.StringVar(value="길을 따라 탐험")
         self.label(hints,textvariable=status,size=10,bold=True,fg=ACC).pack(side="right")
         bar=tk.Frame(self.content,bg=BG);bar.pack(side="bottom",fill="x",pady=(6,0))
@@ -300,16 +302,125 @@ class Omni(tk.Tk,CloudUI):
         appearance=decor.load(self.store);rank=character.calculate(self.store,self.day).rank
         self.world_scene=world.VillageScene(self.content,self.show,self.phase,FONT,
             gender=appearance["gender"],rank=rank,start=getattr(self,"_village_node","home"),status=status.set,
-            remember=lambda node:setattr(self,"_village_node",node),animated=self.store.get("room_animation","1")!="0")
+            remember=lambda node:setattr(self,"_village_node",node),animated=self.store.get("room_animation","1")!="0",
+            guide=self.open_guide,accessory=adventure.ribbon(sum(daily_event.collection(daily_event.load(self.store))[0].values())))
         self.world_scene.pack(fill="both",expand=True);self.world_scene.focus_set()
+    def open_guide(self,key):
+        if key not in adventure.GUIDES:return
+        self._guide_key=key;self._guide_origin=self.page;self._guide_line=0
+        self.show("guide")
+    def view_guide(self):
+        key=getattr(self,"_guide_key","guide_home");g=adventure.GUIDES[key]
+        head=tk.Frame(self.content,bg=BG);head.pack(fill="x")
+        self.label(head,g.title,23,True).pack(side="left")
+        self.button(head,"돌아가기",lambda:self.show(getattr(self,"_guide_origin","world_map"))).pack(side="right")
+        body=self.card(self.content,rounded=True,padx=18,pady=18);body.pack(fill="both",expand=True,pady=(12,0))
+        picture=tk.Canvas(body,bg="#202b38",highlightthickness=0,width=240,height=210);picture.pack(side="left",fill="both",expand=True,padx=(0,15))
+        from omni import village
+        count=sum(daily_event.collection(daily_event.load(self.store))[0].values())
+        is_dog=key=="guide_home"
+        image=adventure.dog("right",0,adventure.ribbon(count)) if is_dog else village.sprite("female" if key in ("guide_library","guide_museum") else "male",2,"down",0)
+        scale=5
+        photo=ImageTk.PhotoImage(image.resize((image.width*scale,image.height*scale),Image.Resampling.NEAREST),master=picture);picture._photo=photo
+        def draw(e=None):
+            picture.delete("all");w,h=picture.winfo_width(),picture.winfo_height()
+            picture.create_oval(w*.18,h*.64,w*.82,h*.83,fill="#364451",outline="#9c845e",width=2)
+            picture.create_image(w/2,h*.71,image=photo,anchor="s")
+            picture.create_text(w/2,h*.9,text=g.name,font=(FONT,14,"bold"),fill="#efd5a5")
+        picture.bind("<Configure>",draw)
+        right=tk.Frame(body,bg=PAPER,width=370);right.pack(side="right",fill="both",expand=True);right.pack_propagate(False)
+        self.label(right,g.name,21,True,fg=ACC).pack(anchor="w",pady=(4,8))
+        message=tk.StringVar(value=g.lines[getattr(self,"_guide_line",0)%len(g.lines)])
+        self.label(right,textvariable=message,size=13,wraplength=300,justify="left").pack(anchor="w",pady=10)
+        def talk():
+            self._guide_line=(getattr(self,"_guide_line",0)+1)%len(g.lines)
+            message.set(g.lines[self._guide_line])
+        def pet():
+            message.set("별빛이 기분 좋게 꼬리를 흔듭니다. ♥")
+            self.status.set("함께 보낸 작은 순간 · 경험치나 보상은 변하지 않아요.")
+        self.button(right,"쓰다듬기" if is_dog else "다음 이야기",pet if is_dog else talk).pack(fill="x",pady=5)
+        self.button(right,g.action,lambda:self.show(g.target),True).pack(fill="x",pady=5)
+        if is_dog:
+            self.button(right,"마을 산책",lambda:self.show("world_map")).pack(fill="x",pady=5)
+            collar=("기본 목줄","파란 리본","황금 리본")[adventure.ribbon(count)]
+            self.label(right,f"동행 장식 · {collar}\n사건 수령 3회 / 10회에 자동 해금",10,fg=MUTED,wraplength=300,justify="left").pack(anchor="w",pady=7)
+        else:self.label(right,"마을 주민과의 대화는 정해진 이야기로 제공돼요.",9,fg=MUTED,wraplength=300,justify="left").pack(anchor="w",pady=7)
+    def view_adventure(self):
+        data=adventure.overview(self.store,self.day);state=data["character"];summary=data["summary"]
+        head=tk.Frame(self.content,bg=BG);head.pack(fill="x")
+        self.label(head,"모험 일지",23,True).pack(side="left")
+        self.button(head,"별빛 마을",lambda:self.show("world_map")).pack(side="right")
+        tab=tk.Frame(self.content,bg=BG);tab.pack(fill="x",pady=(7,6))
+        mode=getattr(self,"_adventure_mode","today")
+        def select(value):self._adventure_mode=value;self.show("adventure")
+        self.button(tab,"오늘의 여정",lambda:select("today"),mode=="today").pack(side="left",padx=(0,5))
+        self.button(tab,"성장 수집록",lambda:select("rewards"),mode=="rewards").pack(side="left")
+        self.label(tab,f"{state.title}  ·  {state.total:,}P",11,True,fg=ACC).pack(side="right")
+        if mode=="rewards":
+            top=self.card(self.content,rounded=True,padx=10,pady=8);top.pack(fill="x",pady=(0,6))
+            self.label(top,f"장식 {data['decorations']}/6  ·  사건 조각 {data['shards']}  ·  기념 문장 {sum(m['unlocked'] for m in data['milestones'])}/{len(data['milestones'])}",12,True,fg=ACC).pack(anchor="w")
+            buttons=tk.Frame(top,bg=PAPER);buttons.pack(fill="x",pady=(6,0))
+            for title,target in (("서재 꾸미기","decor"),("사건 수집록","event_journal"),("동행","guide")):
+                callback=(lambda:self.open_guide("guide_home")) if target=="guide" else (lambda t=target:self.show(t))
+                self.button(buttons,title,callback).pack(side="left",padx=(0,5))
+            grid=tk.Frame(self.content,bg=BG);grid.pack(fill="both",expand=True)
+            for c in range(2):grid.columnconfigure(c,weight=1,uniform="milestone")
+            for r in range(4):grid.rowconfigure(r,weight=1,uniform="milestone")
+            for i,m in enumerate(data["milestones"]):
+                card=self.card(grid,rounded=True,padx=8,pady=4);card.grid(row=i//2,column=i%2,sticky="nsew",padx=3,pady=3)
+                photo=ImageTk.PhotoImage(adventure.keepsake(i,m["unlocked"]).resize((44,44),Image.Resampling.NEAREST),master=card)
+                icon=tk.Label(card,image=photo,bg=PAPER,bd=0);icon._photo=photo;icon.pack(side="left",padx=(0,8))
+                pane=tk.Frame(card,bg=PAPER);pane.pack(side="left",fill="both",expand=True)
+                self.label(pane,m["title"]+"  ·  "+("해금" if m["unlocked"] else "잠김"),10,True,fg=ACC if m["unlocked"] else INK).pack(anchor="w")
+                self.label(pane,f"{m['reward']} · {m['value']:,}/{m['target']:,} {m['unit']}",9,fg=MUTED).pack(anchor="w")
+                rpg_ui.PixelMeter(pane,100*m["value"]/m["target"],PAPER,ACC,SOFT,LINE).pack(fill="x",pady=(1,1))
+            self.label(self.content,"기념 문장은 현재 기록에서 자동 계산됩니다. 기록 수정·삭제에 따라 변경될 수 있어요.",9,fg=MUTED).pack(anchor="w",pady=(4,0))
+            return
+        stats=self.card(self.content,rounded=True,padx=10,pady=8);stats.pack(fill="x",pady=(0,8))
+        for i,(title,val) in enumerate((("기록한 날짜",f"{summary['days']}일"),("이어온 기록",f"{summary['streak']}일"),("오늘 퀘스트",f"{sum(q.complete for q in data['quests'])}/4"))):
+            stats.columnconfigure(i,weight=1,uniform="stats")
+            pane=tk.Frame(stats,bg=PAPER);pane.grid(row=0,column=i,sticky="ew",padx=6)
+            self.label(pane,title,10,fg=MUTED).pack(anchor="w")
+            self.label(pane,val,20,True,fg=ACC,family=DISPLAY_FONT).pack(anchor="w")
+        line=tk.Frame(stats,bg=PAPER);line.grid(row=1,column=0,columnspan=3,sticky="ew",pady=(5,0))
+        for i,(day,n) in enumerate(data["week"]):
+            line.columnconfigure(i,weight=1,uniform="week")
+            cell=tk.Frame(line,bg=SOFT,highlightthickness=1,highlightbackground=ACC if n else LINE,pady=3)
+            cell.grid(row=0,column=i,sticky="ew",padx=2)
+            self.label(cell,day.strftime("%m/%d")+"  "+("●" if n else "○"),9,True,fg=ACC if n else MUTED,bg=SOFT).pack()
+        lower=tk.Frame(self.content,bg=BG);lower.pack(fill="both",expand=True)
+        left=self.card(lower,rounded=True,padx=10,pady=8);left.pack(side="left",fill="both",expand=True,padx=(0,6))
+        self.label(left,"오늘의 퀘스트",13,True).pack(anchor="w",pady=(0,4))
+        for q in data["quests"]:
+            row=tk.Frame(left,bg=PAPER);row.pack(fill="x",pady=2)
+            self.label(row,("✓ " if q.complete else "◇ ")+q.title,10,True).pack(side="left")
+            def go(target=q.target):
+                if target.startswith("growth:"):self.select_growth(target.split(":")[1])
+                else:self.show(target)
+            self.button(row,q.progress,go,not q.complete).pack(side="right")
+        right=self.card(lower,rounded=True,padx=10,pady=8);right.pack(side="right",fill="both",expand=True)
+        event,entry,_,status=data["event"]
+        self.label(right,"오늘의 사건",13,True).pack(anchor="w")
+        self.label(right,event.title,14,True,fg=ACC,wraplength=265,justify="left").pack(anchor="w",pady=(5,2))
+        self.label(right,status,10,fg=MUTED).pack(anchor="w")
+        self.button(right,"사건 열기",lambda:self.show("daily_event"),True).pack(fill="x",pady=5)
+        self.label(right,"다음 성장 단계",11,True).pack(anchor="w",pady=(8,0))
+        self.label(right,f"{state.next_rank[1]} · {state.total}/{state.next_rank[0]}P" if state.next_rank else "최고 성장 단계 도달",10,fg=MUTED).pack(anchor="w")
+        rpg_ui.PixelMeter(right,state.rank_percent,PAPER,ACC,SOFT,LINE).pack(fill="x",pady=4)
+        self.button(right,"캐릭터 상태",lambda:self.show("character")).pack(fill="x")
     def view_space(self,key):
         space=world.BY_KEY[key];status=world.page_status(self.store,self.day)
         if key=="world_training":
             head=tk.Frame(self.content,bg=BG);head.pack(fill="x")
             self.label(head,space.title,23,True).pack(side="left")
             self.button(head,"캐릭터 상태",lambda:self.show("character"),True).pack(side="right")
+            self.button(head,"길잡이와 대화",lambda:self.open_guide(adventure.SPACE_GUIDE[key])).pack(side="right",padx=5)
             self.label(self.content,"빛나는 표식을 클릭하거나 아래에서 상호작용할 대상을 선택하세요.",10,fg=MUTED).pack(anchor="w",pady=(3,8))
-        else:self.heading(space.title,"빛나는 표식을 클릭하거나 아래에서 상호작용할 대상을 선택하세요.")
+        else:
+            head=tk.Frame(self.content,bg=BG);head.pack(fill="x")
+            self.label(head,space.title,23,True).pack(side="left")
+            self.button(head,adventure.GUIDES[adventure.SPACE_GUIDE[key]].name+"와 대화",lambda:self.open_guide(adventure.SPACE_GUIDE[key])).pack(side="right")
+            self.label(self.content,"빛나는 표식을 클릭하거나 아래에서 상호작용할 대상을 선택하세요.",10,fg=MUTED).pack(anchor="w",pady=(3,8))
         bar=tk.Frame(self.content,bg=BG);bar.pack(side="bottom",fill="x",pady=(7,0))
         for idx,action in enumerate(space.actions):
             bar.columnconfigure(idx,weight=1,uniform="action")
@@ -327,10 +438,11 @@ class Omni(tk.Tk,CloudUI):
             for child in w.winfo_children():child.configure(bg=BG,fg=ACC if child.cget("textvariable")==str(self.weather_label) else INK)
         self.footer.configure(bg=BG,fg=MUTED)
     def tick(self):
-        t=core.now(); day=t.date().isoformat(); phase=core.phase(t.hour)
+        t=core.now(); day=t.date().isoformat(); phase=solar.phase(t)
         self.clock.set(f"{t:%Y.%m.%d} ({'월화수목금토일'[t.weekday()]})  {t:%H:%M:%S}  KST · {phase}")
         self.time_label.set(f"{t:%H:%M:%S}  ·  {phase}")
-        self.date_label.set(f"{t:%Y.%m.%d} ({'월화수목금토일'[t.weekday()]})  KST")
+        rise,setting=solar.times(t.date())
+        self.date_label.set(f"{t:%Y.%m.%d} ({'월화수목금토일'[t.weekday()]}) KST · 일출 {rise:%H:%M} / 일몰 {setting:%H:%M}")
         season=weather.season(t.month)
         changed=(day!=self.day or phase!=self.phase or season!=self.season)
         self.season=season
@@ -340,7 +452,7 @@ class Omni(tk.Tk,CloudUI):
         if day_changed:
             self.store.sync(day);self.store.prepare_review(day)
         if changed:
-            if self.page in ("home","growth","learn","gift","map","review","profile","activity","world_map","character","decor","daily_event","event_journal") or self.page in world.BY_KEY:
+            if self.page in ("home","growth","learn","gift","map","review","profile","activity","world_map","character","decor","daily_event","event_journal","adventure","guide") or self.page in world.BY_KEY:
                 self.show(self.page)
             if day_changed:self.auto()
         self.cloud_tick()
@@ -371,7 +483,7 @@ class Omni(tk.Tk,CloudUI):
         previous=getattr(self,"page",None)
         if page=="world_map" and previous in world.BY_KEY:self._village_node=previous
         self.page=page;self.recolor();self._nav_auto_expand=True;self._nav_scroll_to_page=True
-        name=world.BY_KEY[page].title if page in world.BY_KEY and page!="home" else "별빛 마을" if page=="world_map" else "캐릭터 상태" if page=="character" else "서재 꾸미기" if page=="decor" else "오늘의 사건" if page=="daily_event" else "사건 수집록" if page=="event_journal" else next((title for key,_,title in NAV_ITEMS if key==page),"OMNI")
+        name=world.BY_KEY[page].title if page in world.BY_KEY and page!="home" else "별빛 마을" if page=="world_map" else "캐릭터 상태" if page=="character" else "서재 꾸미기" if page=="decor" else "오늘의 사건" if page=="daily_event" else "사건 수집록" if page=="event_journal" else "모험 일지" if page=="adventure" else "별빛 마을의 주민" if page=="guide" else next((title for key,_,title in NAV_ITEMS if key==page),"OMNI")
         self.header_title.configure(text=name)
         dest=world.destination(page)
         if dest and dest!=page:
@@ -442,6 +554,8 @@ class Omni(tk.Tk,CloudUI):
         event_text="오늘의 사건 ✓" if entry and entry["claimed"] else "오늘의 사건 · 보상" if event_status=="보상 수령 가능" else "오늘의 사건"
         event_button=self.button(heading,event_text,lambda:self.show("daily_event"),not (entry and entry["claimed"]))
         event_button.pack(side="right",padx=(0,6))
+        self.button(heading,"모험 일지",lambda:self.show("adventure")).pack(side="right",padx=(0,5))
+        self.button(heading,"동행",lambda:self.open_guide("guide_home")).pack(side="right",padx=(0,5))
         self.label(self.content,f"{self.season} · {self.phase}의 작은 방 · 매일 새로운 지식 3개가 도착합니다.",10,fg=MUTED).pack(anchor="w",pady=(3,8))
         top=tk.Frame(self.content,bg=BG);top.pack(fill="both",expand=True)
         scene=self.card(top,rounded=True);scene.pack(side="left",fill="both",expand=True,padx=(0,12))
@@ -452,7 +566,7 @@ class Omni(tk.Tk,CloudUI):
         def room_weather():
             current=self.weather_current
             return current.code if current and current.fresh(core.now()) else None
-        art.bind("<Configure>",lambda e:room_image(art,self.phase,bool(pending),self.show,self.season,
+        art.bind("<Configure>",lambda e:room_image(art,self.phase,bool(pending),lambda target:self.open_guide("guide_home") if target=="companion" else self.show(target),self.season,
             animated=self.store.get("room_animation","1")!="0",weather_code=room_weather,gender=appearance["gender"],decorations=decor.equipped(appearance,current.total)))
         controls=tk.Frame(scene,bg=PAPER,padx=8,pady=10);controls.pack(fill="x")
         quests=rpg_ui.daily_quests(self.store,self.day)
@@ -1083,6 +1197,40 @@ class Omni(tk.Tk,CloudUI):
         def select(value):self._honor_mode=value;self.show("honor")
         self.button(top,f"성장 배지 {sum(m['achieved'] for m in milestones)}/{len(milestones)}",lambda:select("badges"),mode=="badges").pack(side="left",padx=(0,4))
         self.button(top,f"나의 업적 {len(rows)}개",lambda:select("records"),mode=="records").pack(side="left")
+        self.button(top,"전시 갤러리",lambda:select("gallery"),mode=="gallery").pack(side="left",padx=4)
+        if mode=="gallery":
+            # Original detailed record list is kept; tiles are another entry point.
+            pages=max(1,(len(rows)+5)//6);index=min(getattr(self,"_honor_gallery_page",0),pages-1)
+            self._honor_gallery_page=index
+            grid=tk.Frame(self.content,bg=BG);grid.pack(fill="both",expand=True)
+            for c in range(3):grid.columnconfigure(c,weight=1,uniform="honor_tiles")
+            for r in range(2):grid.rowconfigure(r,weight=1,uniform="honor_tiles")
+            def open_record(row):
+                self._honor_selected=row["id"];self._honor_mode="records";self.show("honor")
+            for i in range(6):
+                card=self.card(grid,rounded=True,padx=7,pady=6);card.grid(row=i//3,column=i%3,sticky="nsew",padx=4,pady=4)
+                j=index*6+i
+                if j>=len(rows):
+                    photo=ImageTk.PhotoImage(adventure.keepsake(6,False).resize((52,52),Image.Resampling.NEAREST),master=card)
+                    icon=tk.Label(card,bg=PAPER,image=photo,bd=0);icon._photo=photo;icon.pack(pady=(4,3))
+                    self.label(card,"빈 전시대",10,fg=MUTED).pack()
+                    if j==len(rows):self.button(card,"업적 추가",self.edit_honor).pack(pady=4)
+                    continue
+                row=rows[j]
+                image=record_images.load(self.store,"honor",row,(72,60))
+                if image is None:image=adventure.keepsake(6,True).resize((58,58),Image.Resampling.NEAREST)
+                photo=ImageTk.PhotoImage(image,master=card);icon=tk.Label(card,bg=PAPER,image=photo,bd=0);icon._photo=photo;icon.pack(pady=(3,2))
+                self.label(card,row["title"] if len(row["title"])<=26 else row["title"][:25]+"…",11,True,wraplength=180,justify="center").pack()
+                self.label(card,row["category"]+" · "+row["day"],9,fg=MUTED).pack()
+                self.button(card,"기록 보기",lambda r=row:open_record(r)).pack(pady=(4,0))
+            nav=tk.Frame(self.content,bg=BG);nav.pack(fill="x")
+            def goto(n):self._honor_gallery_page=n;self.show("honor")
+            prev=self.button(nav,"이전",lambda:goto(index-1));prev.pack(side="left")
+            nxt=self.button(nav,"다음",lambda:goto(index+1));nxt.pack(side="right")
+            if index==0:prev.state(["disabled"])
+            if index+1==pages:nxt.state(["disabled"])
+            self.label(nav,f"{index+1} / {pages} · 개인 기록 전시",10,fg=MUTED).pack()
+            return
         if mode=="badges":
             grid=self.card(self.content,padx=8,pady=8);grid.pack(fill="both",expand=True)
             self.label(grid,"달성 기준 · 현재 누적 실적에 따른 상태 (인증 아님)",10,fg=MUTED).pack(anchor="w",pady=(0,4))
