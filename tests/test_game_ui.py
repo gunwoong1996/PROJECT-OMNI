@@ -636,7 +636,8 @@ class GameUiTests(unittest.TestCase):
     def test_festival_and_card_catalogues(self):
         from datetime import datetime
         from omni import festivals,weather,life,life_story,world
-        with tempfile.TemporaryDirectory() as tmp,patch("omni.core.data_dir",return_value=Path(tmp)),patch("omni.chatgpt.load",return_value={}),patch("omni.chatgpt.storage_error",return_value=""),patch("omni.updater.check",return_value=None),patch("omni.weather.fetch",return_value=None):
+        stamp=datetime(2026,12,25,14,tzinfo=core.KST)
+        with patch("omni.core.now",return_value=stamp),tempfile.TemporaryDirectory() as tmp,patch("omni.core.data_dir",return_value=Path(tmp)),patch("omni.chatgpt.load",return_value={}),patch("omni.chatgpt.storage_error",return_value=""),patch("omni.updater.check",return_value=None),patch("omni.weather.fetch",return_value=None):
             try:w=app.Omni()
             except tk.TclError as exc:
                 if "display" in str(exc).lower():self.skipTest("GUI display unavailable")
@@ -644,7 +645,6 @@ class GameUiTests(unittest.TestCase):
             try:
                 w.geometry("1000x650+0+0");w.update()
                 errors=[];w.report_callback_exception=lambda *a:errors.append(a)
-                stamp=datetime(2026,12,25,14,tzinfo=core.KST)
                 with patch("omni.core.now",return_value=stamp):
                     w.day=stamp.date().isoformat();w.phase="낮";w.season="겨울";w.store.sync(w.day)
                     w.weather_current=weather.Weather(-2,71,stamp)
