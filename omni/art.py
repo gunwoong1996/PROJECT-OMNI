@@ -128,7 +128,7 @@ def room_image(canvas,phase,has_gift,callback,season="여름",animated=True,weat
 PLANETS=[("#81a89d","#bcddc5"),("#bc9269","#e9bc8e"),("#6689b5","#a5c9e5"),("#a190c2","#d3bce9"),
          ("#cfaf75","#f4d89c"),("#bd8196","#f0b8c4"),("#8ca775","#cbe1ac"),("#93a5c2","#c7d6ed")]
 
-def galaxy(canvas,counts,callback):
+def galaxy(canvas,counts,callback,connections=None):
     canvas.delete("all")
     w,h=max(canvas.winfo_width(),1),max(canvas.winfo_height(),1)
     cx,cy=w*.5,h*.49
@@ -144,6 +144,10 @@ def galaxy(canvas,counts,callback):
         canvas.create_oval(cx-rx,cy-ry,cx+rx,cy+ry,outline="#354663",dash=(2,7),width=1)
     # Wide ellipse instead of a cramped ring.
     rx=min(w*.35,420);ry=min(h*.32,235)
+    positions={cat:(cx+rx*math.cos(i*math.tau/8-math.pi/2),cy+ry*math.sin(i*math.tau/8-math.pi/2)) for i,cat in enumerate(CATEGORIES)}
+    for (a,b),n in (connections or {}).items():
+        if a in positions and b in positions:
+            canvas.create_line(*positions[a],*positions[b],fill="#e6bc73",width=min(4,1+n))
     for i,(cat,palette) in enumerate(zip(CATEGORIES,PLANETS)):
         a=i*math.tau/8-math.pi/2
         x=cx+rx*math.cos(a);y=cy+ry*math.sin(a)

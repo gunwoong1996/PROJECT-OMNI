@@ -117,16 +117,19 @@ class Walker:
         return self.moving
 
 @lru_cache(maxsize=96)
-def sprite(gender="male",rank=0,facing="down",frame=0):
+def sprite(gender="male",rank=0,facing="down",frame=0,outfit="rank"):
     """Hand-authored 24×32 portrait-inspired field sprite, with 3 walk poses."""
     rank=max(0,min(3,int(rank)))
-    if facing=="left":return ImageOps.mirror(sprite(gender,rank,"right",frame))
+    if facing=="left":return ImageOps.mirror(sprite(gender,rank,"right",frame,outfit))
     im=Image.new("RGBA",(24,32));d=ImageDraw.Draw(im)
     def rect(box,c):d.rectangle(box,fill=c)
     def poly(points,c):d.polygon(points,fill=c)
     outline="#302a30";hair="#52372d";hairlight="#906044";skin="#e3b18a";shade="#bb805f"
     coat=("#687c58","#435e4b","#354a73","#303954")[rank]
     light=("#a1ac77","#80916b","#7184a7","#766fa0")[rank]
+    if outfit!="rank":
+        from .room_growth import OUTFITS
+        coat,light=OUTFITS.get(outfit,OUTFITS["rank"])[2] or (coat,light)
     trim=("#d4ba88","#c6a25d","#e0bb76","#f2d38b")[rank]
     # Foot shadows and alternating stride poses.
     rect((5,29,18,30),"#22232a8c")

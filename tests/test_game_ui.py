@@ -582,4 +582,55 @@ class GameUiTests(unittest.TestCase):
             finally:
                 w.store.close();w.destroy()
 
+    def test_room_expansion_and_connection_lab(self):
+        from datetime import date,timedelta
+        from omni import life,life_expansion,room_growth,knowledge_links,decor,character
+        with tempfile.TemporaryDirectory() as tmp,patch("omni.core.data_dir",return_value=Path(tmp)),patch("omni.chatgpt.load",return_value={}),patch("omni.chatgpt.storage_error",return_value=""),patch("omni.updater.check",return_value=None),patch("omni.weather.fetch",return_value=None):
+            try:w=app.Omni()
+            except tk.TclError as exc:
+                if "display" in str(exc).lower():self.skipTest("GUI display unavailable")
+                raise
+            try:
+                w.geometry("1000x650+0+0");w.update();day=w.day
+                errors=[];w.report_callback_exception=lambda *args:errors.append(args)
+                for offset in range(3):
+                    life.put_activity(w.store,(date.fromisoformat(day)-timedelta(days=offset)).isoformat(),"공부","시험 공부",600,0,"",day)
+                self.assertGreaterEqual(character.calculate(w.store,day).total,120)
+                h=life_expansion.put_honor(w.store,day,"첫 업적","기타","테스트","",day)
+                for title,cat in (("별의 복사 에너지","자연과학"),("철학의 인식론","인문·철학")):
+                    w.store.save(day,[dict(title=title,category=cat,subcategory=title,body=title,source="자료")],daily=False)
+                w.store.learn(1,day);w.store.learn(2,day);stats=w.store.stats()
+                def button(label):
+                    item=next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")==label)
+                    self.assertTrue(item.winfo_ismapped(),label);item.invoke();w.update()
+                w.show("decor");w.update();button("배치")
+                cv=next(v for v in descendants(w.content) if isinstance(v,tk.Canvas) and hasattr(v,"_decor_positions"))
+                x,y=cv._decor_positions["books"];ox,oy,sx,sy=cv._decor_view
+                cv.event_generate("<Button-1>",x=round(ox+x*sx),y=round(oy+(y-20)*sy));w.update()
+                cv.event_generate("<B1-Motion>",x=round(ox+201*sx),y=round(oy+269*sy));w.update()
+                cv.event_generate("<ButtonRelease-1>",x=round(ox+201*sx),y=round(oy+269*sy));w.update()
+                self.assertEqual(room_growth.load(w.store)["positions"]["books"][1],284)
+                button("서재 확장")
+                selectors=[v for v in descendants(w.content) if isinstance(v,ttk.Combobox)]
+                selectors[1].current(0);button("전시하기")
+                self.assertEqual(room_growth.load(w.store)["exhibits"][0],h["id"])
+                button("서재 꾸미기");button("의상 꾸미기");button("착용")
+                self.assertEqual(room_growth.load(w.store)["outfit"],"forest")
+                w.show("world_map");w.update();self.assertEqual(w.world_scene.outfit,"forest")
+                w.show("map");w.update();button("지식 연결 실험실");button("다른 분야 추천")
+                entry=next(v for v in descendants(w.content) if isinstance(v,ttk.Entry) and not isinstance(v,ttk.Combobox))
+                entry.insert(0,"나의 연결")
+                note=next(v for v in descendants(w.content) if isinstance(v,tk.Text) and v.cget("state")=="normal")
+                note.insert("1.0","두 지식의 관점 차이");button("저장")
+                self.assertEqual(knowledge_links.load(w.store)["rows"][0]["name"],"나의 연결")
+                button("나의 연결망")
+                self.assertTrue(any(isinstance(v,tk.Canvas) and len(v.find_all())>=5 for v in descendants(w.content)))
+                button("연결 실험실")
+                with patch("app.messagebox.askyesno",return_value=True):button("삭제")
+                self.assertEqual(knowledge_links.load(w.store)["rows"],[])
+                self.assertEqual(w.store.stats(),stats)
+                self.assertFalse(errors,errors)
+            finally:
+                w.dismiss_reward();w.store.close();w.destroy()
+
 if __name__=="__main__":unittest.main()

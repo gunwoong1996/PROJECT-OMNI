@@ -13,7 +13,7 @@ from omni import core, ai, chatgpt, local_ai, provider, updater, __version__
 from omni.art import room_image, galaxy
 from omni import knowledge_art, collectible_art, weather, knowledge, sources
 from PIL import Image, ImageTk
-from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio, world, character, decor, daily_event, adventure, solar, residents, companion, discoveries, footprints
+from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio, world, character, decor, daily_event, adventure, solar, residents, companion, discoveries, footprints, room_growth, knowledge_links
 from omni.cloud_ui import CloudUI
 
 FONT="Malgun Gothic"
@@ -313,12 +313,12 @@ class Omni(tk.Tk,CloudUI):
             btn=self.button(bar,space.title,lambda k=key:self.show(k))
             btn.configure(image=ui_theme.icon(self,space.icon,INK,16),compound="left")
             btn.grid(row=idx//3,column=idx%3,sticky="ew",padx=3,pady=2)
-        appearance=decor.load(self.store);rank=character.calculate(self.store,self.day).rank
+        appearance=decor.load(self.store);state=character.calculate(self.store,self.day);rank=state.rank
         self.world_scene=world.VillageScene(self.content,self.show,self.phase,FONT,
             gender=appearance["gender"],rank=rank,start=getattr(self,"_village_node","home"),status=status.set,
             remember=lambda node:setattr(self,"_village_node",node),animated=self.store.get("room_animation","1")!="0",
             guide=self.open_guide,accessory=adventure.ribbon(sum(daily_event.collection(daily_event.load(self.store))[0].values())),
-            discovery_node=None if found else node,on_discovery=discovered)
+            discovery_node=None if found else node,on_discovery=discovered,outfit=room_growth.outfit(appearance,state.total))
         self.world_scene.pack(fill="both",expand=True);self.world_scene.focus_set()
     def open_guide(self,key):
         if key not in adventure.GUIDES:return
@@ -571,13 +571,13 @@ class Omni(tk.Tk,CloudUI):
             render_detail(day)
         render(selected)
     def interior_scene(self,parent,space,caption,background=None,callback=None):
-        appearance=decor.load(self.store);rank=character.calculate(self.store,self.day).rank
+        appearance=decor.load(self.store);state=character.calculate(self.store,self.day);rank=state.rank
         positions=getattr(self,"_interior_positions",None)
         if positions is None:positions={};self._interior_positions=positions
         scene=world.InteriorScene(parent,space,callback or self.show,self.phase,FONT,
             gender=appearance["gender"],rank=rank,position=positions.get(space.key),status=caption.set,
             remember=lambda point:positions.__setitem__(space.key,point),
-            animated=self.store.get("room_animation","1")!="0",background=background)
+            animated=self.store.get("room_animation","1")!="0",background=background,outfit=room_growth.outfit(appearance,state.total))
         self.world_scene=scene
         scene.pack(fill="both",expand=True);scene.focus_set()
         return scene
@@ -602,7 +602,7 @@ class Omni(tk.Tk,CloudUI):
         source=BASE/("room_female_atlas.webp" if appearance["gender"]=="female" else "room_atlas.webp")
         try:
             with Image.open(source) as atlas:
-                background=room_panel(atlas,self.phase,self.season,decorations=decor.equipped(appearance,state.total)).convert("RGB")
+                background=room_panel(atlas,self.phase,self.season,decorations=room_growth.composition(appearance,state.total)).convert("RGB")
         except (OSError,ValueError):background=None
         actions=(world.Action("learn","책상 · 지식",.36,.67),world.Action("library","책장",.16,.37),
                  world.Action("notes","일기장",.51,.63),world.Action("map","망원경",.76,.42),
@@ -695,7 +695,7 @@ class Omni(tk.Tk,CloudUI):
         if page=="world_map" and previous in world.BY_KEY:self._village_node=previous
         elif page=="world_map" and previous=="home_explore":self._village_node="home"
         self.page=page;self.recolor();self._nav_auto_expand=True;self._nav_scroll_to_page=True
-        name=world.BY_KEY[page].title if page in world.BY_KEY and page!="home" else "별빛 마을" if page=="world_map" else "캐릭터 상태" if page=="character" else "서재 꾸미기" if page=="decor" else "오늘의 사건" if page=="daily_event" else "사건 수집록" if page=="event_journal" else "모험 일지" if page=="adventure" else "별빛 마을의 주민" if page=="guide" else "서재 탐험" if page=="home_explore" else next((title for key,_,title in NAV_ITEMS if key==page),"OMNI")
+        name=world.BY_KEY[page].title if page in world.BY_KEY and page!="home" else "별빛 마을" if page=="world_map" else "캐릭터 상태" if page=="character" else "서재 꾸미기" if page=="decor" else "오늘의 사건" if page=="daily_event" else "사건 수집록" if page=="event_journal" else "모험 일지" if page=="adventure" else "별빛 마을의 주민" if page=="guide" else "서재 탐험" if page=="home_explore" else "서재 전시실" if page=="room_gallery" else "의상 꾸미기" if page=="wardrobe" else "지식 연결 실험실" if page in ("connections","connection_graph") else next((title for key,_,title in NAV_ITEMS if key==page),"OMNI")
         self.header_title.configure(text=name)
         dest=world.destination(page)
         if dest and dest!=page:
@@ -788,7 +788,7 @@ class Omni(tk.Tk,CloudUI):
             current=self.weather_current
             return current.code if current and current.fresh(core.now()) else None
         art.bind("<Configure>",lambda e:room_image(art,self.phase,bool(pending),lambda target:self.open_guide("guide_home") if target=="companion" else self.show(target),self.season,
-            animated=self.store.get("room_animation","1")!="0",weather_code=room_weather,gender=appearance["gender"],decorations=decor.equipped(appearance,current.total)))
+            animated=self.store.get("room_animation","1")!="0",weather_code=room_weather,gender=appearance["gender"],decorations=room_growth.composition(appearance,current.total)))
         controls=tk.Frame(scene,bg=PAPER,padx=8,pady=10);controls.pack(fill="x")
         quests=rpg_ui.daily_quests(self.store,self.day)
         for idx,(text,page) in enumerate([("오늘의 지식 "+quests[0].progress,"learn"),("망원경","map"),("선물","gift"),("일기장","notes")]):
@@ -1127,6 +1127,8 @@ class Omni(tk.Tk,CloudUI):
         head=tk.Frame(self.content,bg=BG);head.pack(fill="x")
         self.label(head,"서재 꾸미기",23,True).pack(side="left")
         self.button(head,"나의 서재로",lambda:self.show("home"),True).pack(side="right")
+        self.button(head,"서재 확장",lambda:self.show("room_gallery")).pack(side="right",padx=5)
+        self.button(head,"의상 꾸미기",lambda:self.show("wardrobe")).pack(side="right")
         self.label(self.content,f"성장 {state.total:,}P · 해금 {len(owned)}/{len(decor.ITEMS)} · 배치 {len(active)}/3",10,fg=MUTED).pack(anchor="w",pady=(3,8))
         split=tk.Frame(self.content,bg=BG);split.pack(fill="both",expand=True)
         preview=self.card(split,rounded=True,padx=8,pady=8);preview.pack(side="left",fill="both",expand=True,padx=(0,8))
@@ -1135,20 +1137,46 @@ class Omni(tk.Tk,CloudUI):
         next_item=next((i for i in decor.ITEMS if i.key not in owned),None)
         self.label(foot,f"다음 보상: {next_item.name} · {next_item.threshold-state.total:,}P 남음" if next_item else "모든 장식 해금 완료",10,True,fg=ACC,wraplength=300,justify="left").pack(anchor="w")
         if next_item:rpg_ui.PixelMeter(foot,100*state.total/next_item.threshold,PAPER,ACC,SOFT,ui_theme.mix(ACC,"#ffffff",.35)).pack(fill="x",pady=(3,4))
-        self.label(foot,"해금은 현재 성장 P 기준 · 장식은 무료로 교체 가능",9,fg=MUTED,wraplength=300,justify="left").pack(anchor="w")
+        self.label(foot,"장식을 드래그하여 책장 내 원하는 선반으로 이동",9,fg=MUTED,wraplength=300,justify="left").pack(anchor="w")
         canvas=tk.Canvas(preview,bg=PAPER,highlightthickness=0,height=110);canvas.pack(fill="both",expand=True,pady=6)
-        def draw(e):
+        def draw(e=None):
             source=BASE/("room_female_atlas.webp" if appearance["gender"]=="female" else "room_atlas.webp")
             try:
-                with Image.open(source) as atlas:im=room_panel(atlas,self.phase,self.season,decorations=active)
-                scale=min(e.width/im.width,e.height/im.height);size=tuple(max(1,int(n*scale)) for n in im.size)
+                fresh=decor.load(self.store)
+                with Image.open(source) as atlas:im=room_panel(atlas,self.phase,self.season,decorations=room_growth.composition(fresh,state.total))
+                w,h=canvas.winfo_width(),canvas.winfo_height();scale=min(w/im.width,h/im.height)
+                size=tuple(max(1,int(n*scale)) for n in im.size)
                 canvas._photo=ImageTk.PhotoImage(im.resize(size,Image.Resampling.NEAREST),master=canvas)
-                canvas.delete("all");canvas.create_image(e.width/2,e.height/2,image=canvas._photo)
+                canvas.delete("all");canvas.create_image(w/2,h/2,image=canvas._photo)
+                canvas._decor_view=((w-size[0])/2,(h-size[1])/2,size[0]/im.width,size[1]/im.height)
+                canvas._decor_positions=room_growth.plan(fresh,state.total)
+                for key,(x,y) in canvas._decor_positions.items():
+                    ox,oy,sx,sy=canvas._decor_view
+                    canvas.create_rectangle(ox+(x-21)*sx,oy+(y-42)*sy,ox+(x+21)*sx,oy+y*sy,outline="#f3dc9d",dash=(2,2))
             except (OSError,ValueError):pass
-        canvas.bind("<Configure>",draw)
+        drag=[None]
+        def logical(e):
+            ox,oy,sx,sy=canvas._decor_view
+            return (e.x-ox)/sx,(e.y-oy)/sy
+        def press(e):
+            if not hasattr(canvas,"_decor_view"):return
+            x,y=logical(e)
+            drag[0]=next((key for key,(a,b) in canvas._decor_positions.items() if abs(x-a)<=24 and b-45<=y<=b+3),None)
+            if drag[0]:canvas.configure(cursor="fleur")
+        def motion(e):
+            if drag[0]:
+                canvas.delete("ghost");canvas.create_rectangle(e.x-10,e.y-10,e.x+10,e.y+10,outline="#f3dc9d",width=2,tags="ghost")
+        def release(e):
+            key=drag[0];drag[0]=None;canvas.configure(cursor="");canvas.delete("ghost")
+            if not key:return
+            x,y=logical(e)
+            try:room_growth.move(self.store,key,x,y+15,state.total);self.status.set("장식 위치 저장 완료")
+            except ValueError as exc:self.status.set(str(exc))
+            draw()
+        canvas.bind("<Configure>",draw);canvas.bind("<Button-1>",press);canvas.bind("<B1-Motion>",motion);canvas.bind("<ButtonRelease-1>",release)
         right=tk.Frame(split,bg=BG,width=316);right.pack(side="right",fill="y");right.pack_propagate(False)
         self.label(right,"성장 보상 · 책장 장식",12,True).pack(anchor="w")
-        self.label(right,"같은 선반 장식은 하나만 배치됩니다.",9,fg=MUTED).pack(anchor="w",pady=(1,4))
+        self.label(right,"기본 장식 슬롯은 유지 · 배치 후 위치 이동 가능",9,fg=MUTED).pack(anchor="w",pady=(1,4))
         for idx,item in enumerate(decor.ITEMS):
             card=self.card(right,rounded=True,padx=6,pady=3);card.pack(fill="x",pady=2,expand=True)
             available=item.key in owned;placed=item.key in active
@@ -1163,12 +1191,100 @@ class Omni(tk.Tk,CloudUI):
             self.label(copy,item.name,10,True).pack(anchor="w")
             self.label(copy,f"{item.threshold}P · "+("배치 중" if placed else "해금" if available else f"{item.threshold-state.total}P 남음"),9,fg=ACC if available else MUTED).pack(anchor="w")
 
+    def view_room_gallery(self):
+        state=character.calculate(self.store,self.day);threshold,capacity,title=room_growth.tier(state.total)
+        head=tk.Frame(self.content,bg=BG);head.pack(fill="x")
+        self.label(head,"나의 서재 · "+title,22,True).pack(side="left")
+        self.button(head,"서재 꾸미기",lambda:self.show("decor")).pack(side="right")
+        self.label(self.content,f"성장 {state.total:,}P · 전시 공간 {capacity}/6 · 실제 등록 업적만 전시",10,fg=MUTED).pack(anchor="w",pady=(3,7))
+        body=tk.Frame(self.content,bg=BG);body.pack(fill="both",expand=True)
+        left=self.card(body,rounded=True,padx=8,pady=8);left.pack(side="left",fill="both",expand=True,padx=(0,6))
+        canvas=tk.Canvas(left,bg=PAPER,highlightthickness=0);canvas.pack(fill="both",expand=True)
+        slots=room_growth.exhibits(self.store,state.total)
+        slot=tk.StringVar(value="1");right=self.card(body,rounded=True,padx=9,pady=8);right.pack(side="right",fill="y");right.configure(width=245);right.pack_propagate(False)
+        next_tier=next((t for t in room_growth.TIERS if t[0]>state.total),None)
+        self.label(right,"서재 확장",13,True,fg=ACC).pack(anchor="w")
+        self.label(right,f"다음 확장: {next_tier[2]} · {next_tier[0]-state.total:,}P 남음" if next_tier else "모든 전시 공간 해금",10,fg=MUTED,wraplength=220,justify="left").pack(anchor="w",pady=(3,8))
+        status=tk.StringVar()
+        self.label(left,textvariable=status,size=10,fg=ACC,wraplength=400,justify="left").pack(anchor="w",pady=(3,0))
+        def draw(e=None):
+            w,h=canvas.winfo_width(),canvas.winfo_height()
+            if w<2 or h<2:return
+            im=room_growth.gallery_art(capacity,self.phase).copy()
+            from PIL import ImageDraw
+            from omni.adventure import keepsake
+            d=ImageDraw.Draw(im)
+            for idx,r,ident in slots:
+                x=32+idx%3*106;y=45+idx//3*62
+                if r:im.paste(keepsake(idx,True).resize((30,30),Image.Resampling.NEAREST),(x-15,y-10),keepsake(idx,True).resize((30,30),Image.Resampling.NEAREST))
+                else:d.rectangle((x-10,y-5,x+10,y+15),outline="#b0997b")
+            scale=min(w/im.width,h/im.height);size=(max(1,int(im.width*scale)),max(1,int(im.height*scale)))
+            canvas._photo=ImageTk.PhotoImage(im.resize(size,Image.Resampling.NEAREST),master=canvas)
+            canvas.delete("all");ox,oy=(w-size[0])/2,(h-size[1])/2
+            canvas.create_image(ox,oy,image=canvas._photo,anchor="nw")
+            for idx,r,ident in slots:
+                x=ox+(32+idx%3*106)*scale;y=oy+(45+idx//3*62)*scale
+                tag=f"exhibit{idx}";canvas.create_rectangle(x-24*scale,y-17*scale,x+24*scale,y+28*scale,outline="#fff1c3" if slot.get()==str(idx+1) else "",tags=tag)
+                canvas.create_text(x,y+36*scale,text=(r["title"][:12] if r else f"전시 {idx+1}"),fill="#f8e0ad",font=(FONT,9,"bold"),tags=tag)
+                canvas.tag_bind(tag,"<Button-1>",lambda e,n=idx:select(n))
+        def select(idx):
+            slot.set(str(idx+1));refresh();draw()
+        honors=life_expansion.load(self.store)["honors"]
+        choices={f"{i+1}. {r['title']}":r["id"] for i,r in enumerate(honors)}
+        value=tk.StringVar()
+        def refresh(e=None):
+            if not capacity:status.set("성장 120P부터 전시실을 열 수 있어요.");return
+            idx=int(slot.get())-1;_,r,ident=slots[idx]
+            value.set(next((label for label,i in choices.items() if i==ident),""))
+            status.set(f"전시 {idx+1} · "+(r["title"]+" · "+r["day"] if r else "삭제된 업적 또는 빈 전시 공간"))
+        def change(remove=False):
+            idx=int(slot.get())-1
+            try:
+                if not remove and value.get() not in choices:raise ValueError("전시할 업적을 선택해 주세요.")
+                room_growth.set_exhibit(self.store,idx,None if remove else choices[value.get()],state.total)
+            except ValueError as ex:self.status.set(str(ex));return
+            slots[:]=room_growth.exhibits(self.store,state.total);refresh();draw();self.status.set("전시 설정 저장 완료")
+        if capacity:
+            self.label(right,"전시 위치",10,fg=MUTED).pack(anchor="w")
+            selector=ttk.Combobox(right,textvariable=slot,values=tuple(str(i+1) for i in range(capacity)),state="readonly");selector.pack(fill="x",pady=(2,6))
+            selector.bind("<<ComboboxSelected>>",lambda e:select(int(slot.get())-1))
+            self.label(right,"현실 업적 선택",10,fg=MUTED).pack(anchor="w")
+            combo=ttk.Combobox(right,textvariable=value,values=tuple(choices),state="readonly");combo.pack(fill="x",pady=(2,6))
+            self.button(right,"전시하기",change,True).pack(fill="x",pady=3)
+            self.button(right,"전시 해제",lambda:change(True)).pack(fill="x",pady=3)
+        self.button(right,"명예의 전당",lambda:self.show("honor")).pack(fill="x",pady=4)
+        self.label(right,"전시는 기존 업적을 참조합니다. 업적의 내용·점수는 변경하지 않아요.",9,fg=MUTED,wraplength=220,justify="left").pack(anchor="w",pady=6)
+        canvas.bind("<Configure>",draw);refresh()
+
+    def view_wardrobe(self):
+        from omni import village
+        state=character.calculate(self.store,self.day);appearance=decor.load(self.store)
+        active=room_growth.outfit(appearance,state.total)
+        head=tk.Frame(self.content,bg=BG);head.pack(fill="x")
+        self.label(head,"탐험 의상 꾸미기",23,True).pack(side="left")
+        self.button(head,"캐릭터 상태",lambda:self.show("character")).pack(side="right")
+        self.button(head,"서재 꾸미기",lambda:self.show("decor")).pack(side="right",padx=5)
+        self.label(self.content,"탐험 아바타의 외투 색상 · 성장 단계와 남녀 기본 외형 유지",10,fg=MUTED).pack(anchor="w",pady=(3,8))
+        grid=tk.Frame(self.content,bg=BG);grid.pack(fill="both",expand=True)
+        for c in range(2):grid.columnconfigure(c,weight=1,uniform="outfit")
+        for r in range(2):grid.rowconfigure(r,weight=1,uniform="outfit")
+        for i,(key,(name,threshold,palette)) in enumerate(room_growth.OUTFITS.items()):
+            panel=self.card(grid,rounded=True,padx=10,pady=6);panel.grid(row=i//2,column=i%2,sticky="nsew",padx=3,pady=3)
+            photo=ImageTk.PhotoImage(village.sprite(appearance["gender"],state.rank,"down",0,key).resize((72,96),Image.Resampling.NEAREST),master=panel)
+            icon=tk.Label(panel,bg=PAPER,image=photo,bd=0);icon._photo=photo;icon.pack(side="left",padx=(0,10))
+            info=tk.Frame(panel,bg=PAPER);info.pack(side="left",fill="both",expand=True)
+            self.label(info,name,12,True,fg=ACC).pack(anchor="w",pady=(10,3))
+            self.label(info,f"{threshold:,}P 해금",10,fg=MUTED).pack(anchor="w")
+            btn=self.button(info,"착용 중" if active==key else "착용" if state.total>=threshold else "잠김",lambda k=key:(room_growth.set_outfit(self.store,k,state.total),self.show("wardrobe")),active==key)
+            btn.pack(fill="x",pady=6)
+            if state.total<threshold:btn.state(["disabled"])
     def view_character(self):
         state=character.calculate(self.store,self.day)
         title=tk.Frame(self.content,bg=BG);title.pack(fill="x")
         self.label(title,"캐릭터 상태",23,True).pack(side="left")
         self.button(title,"나의 인물도감",lambda:self.show("profile")).pack(side="right")
         gender=decor.load(self.store)["gender"]
+        self.button(title,"의상",lambda:self.show("wardrobe")).pack(side="right",padx=4)
         def change_gender(value):
             decor.set_gender(self.store,value);self.show("character")
         for value in ("female","male"):
@@ -1858,6 +1974,7 @@ class Omni(tk.Tk,CloudUI):
         entry=ttk.Entry(form,textvariable=query,width=23);entry.pack(side="left",fill="x",expand=True)
         self.button(form,"제목·내용 검색",lambda:render()).pack(side="left",padx=5)
         self.button(form,"초기화",lambda:reset()).pack(side="left")
+        self.button(form,"연결 실험실",lambda:self.show("connections")).pack(side="left",padx=5)
         entry.bind("<Return>",lambda e:render())
         slot=tk.Frame(self.content,bg=BG);slot.pack(fill="both",expand=True)
         def values():
@@ -1885,12 +2002,133 @@ class Omni(tk.Tk,CloudUI):
         for combo in combos:combo.bind("<<ComboboxSelected>>",lambda e:render())
         render()
     def view_map(self):
-        self.heading("OMNI UNIVERSE","아직 밝혀지지 않은 은하를 탐험하세요. 행성을 선택하면 지식별 기록이 나타납니다.")
+        head=tk.Frame(self.content,bg=BG);head.pack(fill="x")
+        self.label(head,"OMNI UNIVERSE",23,True).pack(side="left")
+        self.button(head,"지식 연결 실험실",lambda:self.show("connections"),True).pack(side="right")
+        self.label(self.content,"행성을 선택해 지식을 탐험하세요. 금색 연결선은 직접 만든 지식 연결입니다.",10,fg=MUTED).pack(anchor="w",pady=(3,8))
         frame=self.card(self.content,padx=5,pady=5);frame.pack(fill="both",expand=True)
         c=tk.Canvas(frame,bg="#111b31",highlightthickness=0);c.pack(fill="both",expand=True)
         counts={r[0]:r[1] for r in self.store.rows("SELECT category,COUNT(*) FROM knowledge WHERE learned=1 AND deleted=0 GROUP BY category")}
-        c.bind("<Configure>",lambda e:galaxy(c,counts,self.category_detail))
+        c.bind("<Configure>",lambda e:galaxy(c,counts,self.category_detail,knowledge_links.edges(self.store)))
         self.label(frame,f"발견한 별  {sum(counts.values())}개  ·  개척한 분야  {len(counts)} / {len(core.CATEGORIES)}",10,bold=True).pack(anchor="w",padx=10,pady=6)
+    def view_connections(self):
+        rows=knowledge_links.learned(self.store);saved=knowledge_links.load(self.store)["rows"]
+        head=tk.Frame(self.content,bg=BG);head.pack(fill="x")
+        self.label(head,"지식 연결 실험실",23,True).pack(side="left")
+        self.button(head,"지식 우주",lambda:self.show("map")).pack(side="right")
+        self.button(head,"나의 연결망",lambda:self.show("connection_graph")).pack(side="right",padx=5)
+        self.label(self.content,"두 개의 학습한 지식을 연결하여 나만의 발견을 기록하세요.",10,fg=MUTED).pack(anchor="w",pady=(3,8))
+        layout=tk.Frame(self.content,bg=BG);layout.pack(fill="both",expand=True)
+        side=self.card(layout,rounded=True,padx=6,pady=6);side.pack(side="left",fill="y",padx=(0,6));side.configure(width=165);side.pack_propagate(False)
+        self.label(side,f"나의 연결 {len(saved)}개",12,True,fg=ACC).pack(anchor="w")
+        listing=tk.Listbox(side,bg=PAPER,fg=INK,selectbackground=SOFT,selectforeground=INK,bd=0,highlightthickness=1,highlightbackground=LINE,exportselection=False,font=(FONT,10))
+        listing.pack(fill="both",expand=True,pady=4)
+        ordered=list(reversed(saved))
+        for r in ordered:listing.insert("end",r["name"])
+        right=self.card(layout,rounded=True,padx=8,pady=6);right.pack(side="left",fill="both",expand=True)
+        controls=tk.Frame(right,bg=PAPER);controls.pack(fill="x")
+        self.label(controls,"지식 두 개 선택",12,True).pack(side="left")
+        pair_text=[tk.StringVar(),tk.StringVar()];fields=[];texts=[];labels=[]
+        # Prefix IDs for unambiguous selection even when similar titles exist.
+        options={f"{i} · {r['category']} · {r['title']}":i for i,r in rows.items()}
+        by_id={i:name for name,i in options.items()}
+        selected=[None];editing=[None];pair_frame=tk.Frame(right,bg=PAPER);pair_frame.pack(fill="both",expand=True,pady=(3,5))
+        for j in range(2):
+            panel=tk.Frame(pair_frame,bg=SOFT,highlightthickness=1,highlightbackground=LINE);panel.pack(side="left",fill="both",expand=True,padx=2)
+            combo=ttk.Combobox(panel,textvariable=pair_text[j],values=tuple(options),state="readonly",width=16);combo.pack(fill="x",padx=4,pady=4);fields.append(combo)
+            label=self.label(panel,"지식 "+str(j+1),10,True,bg=SOFT,wraplength=205,justify="left");label.pack(anchor="w",padx=5);labels.append(label)
+            holder=tk.Frame(panel,bg=SOFT);holder.pack(fill="both",expand=True,padx=4,pady=(2,4))
+            t=tk.Text(holder,width=18,height=4,wrap="word",bg=SOFT,fg=INK,font=(FONT,9),bd=0,padx=3,pady=3)
+            scroll=ttk.Scrollbar(holder,command=t.yview);scroll.pack(side="right",fill="y");t.configure(yscrollcommand=scroll.set,state="disabled");t.pack(fill="both",expand=True);texts.append(t)
+        name=tk.StringVar();self.label(right,"연결 이름",10,True).pack(anchor="w")
+        ttk.Entry(right,textvariable=name).pack(fill="x",pady=(1,4))
+        self.label(right,"공통점·차이점 또는 나의 생각",10,True).pack(anchor="w")
+        note=tk.Text(right,height=3,wrap="word",font=(FONT,10),bg=PAPER,fg=INK,highlightthickness=1,highlightbackground=LINE,bd=0,padx=4,pady=3);note.pack(fill="x")
+        actions=tk.Frame(right,bg=PAPER);actions.pack(fill="x",pady=(4,0))
+        def refresh():
+            old=editing[0]
+            ids=[]
+            for j in range(2):
+                raw=pair_text[j].get();ident=options.get(raw)
+                if ident is None and old and raw==f"{old['pair'][j]} · (현재 미등록)":ident=old["pair"][j]
+                ids.append(ident)
+                p=rows.get(ident);title=p["title"] if p else old["titles"][j] if old and ident==old["pair"][j] else "학습한 지식을 선택하세요."
+                labels[j].configure(text=title)
+                t=texts[j];t.configure(state="normal");t.delete("1.0","end")
+                t.insert("end",p["body"] if p else "현재 삭제되었거나 학습 기록에 없습니다. 저장된 연결은 유지됩니다." if ident else "");t.configure(state="disabled")
+            selected[0]=ids
+        def choose_pair(pair):
+            for j,i in enumerate(pair):pair_text[j].set(by_id.get(i,f"{i} · (현재 미등록)"))
+            refresh()
+        def new():
+            editing[0]=None;listing.selection_clear(0,"end");name.set("");note.delete("1.0","end")
+            for var in pair_text:var.set("")
+            refresh()
+        def recommend():
+            pair=knowledge_links.recommend(rows)
+            if pair is None:self.status.set("서로 다른 분야의 지식을 두 개 이상 학습해 주세요.");return
+            choose_pair(pair)
+        def pick(e=None):
+            indexes=listing.curselection()
+            if not indexes:return
+            r=ordered[indexes[0]];editing[0]=r;name.set(r["name"]);note.delete("1.0","end");note.insert("1.0",r["body"]);choose_pair(r["pair"])
+        def save():
+            try:r=knowledge_links.save_link(self.store,selected[0],name.get(),note.get("1.0","end-1c"),self.day,editing[0]["id"] if editing[0] else None)
+            except (ValueError,TypeError) as ex:self.status.set(str(ex));return
+            self._connection_selected=r["id"];self.show("connections");self.status.set("지식 연결 저장 완료")
+        def remove():
+            if not editing[0]:return
+            if not messagebox.askyesno("지식 연결","이 연결만 삭제할까요? 원래 지식은 그대로 유지됩니다.",parent=self):return
+            knowledge_links.delete(self.store,editing[0]["id"]);self._connection_selected=None;self.show("connections")
+        self.button(side,"새 연결",new).pack(fill="x",pady=3)
+        self.button(controls,"다른 분야 추천",recommend).pack(side="right")
+        self.button(actions,"저장",save,True).pack(side="right")
+        self.button(actions,"삭제",remove).pack(side="right",padx=4)
+        for field in fields:field.bind("<<ComboboxSelected>>",lambda e:refresh())
+        listing.bind("<<ListboxSelect>>",pick)
+        ident=getattr(self,"_connection_selected",None)
+        idx=next((i for i,r in enumerate(ordered) if r["id"]==ident),None)
+        if idx is not None:listing.selection_set(idx);pick()
+        else:refresh()
+    def view_connection_graph(self):
+        rows=knowledge_links.learned(self.store)
+        links=list(reversed(knowledge_links.load(self.store)["rows"]))
+        head=tk.Frame(self.content,bg=BG);head.pack(fill="x")
+        self.label(head,"나의 지식 연결망",23,True).pack(side="left")
+        self.button(head,"연결 실험실",lambda:self.show("connections"),True).pack(side="right")
+        self.label(self.content,"내가 작성한 연결을 별과 선으로 표현합니다. 연결 이름을 누르면 기록을 열어요.",10,fg=MUTED).pack(anchor="w",pady=(3,7))
+        view=tk.Canvas(self.content,bg="#111b31",highlightthickness=0);view.pack(fill="both",expand=True)
+        bar=tk.Frame(self.content,bg=BG);bar.pack(fill="x",pady=(5,0))
+        page=[0];page_size=6;pages=max(1,(len(links)+page_size-1)//page_size)
+        count=tk.StringVar();self.label(bar,textvariable=count,size=10,fg=MUTED).pack(side="left")
+        def go(delta):
+            page[0]=max(0,min(pages-1,page[0]+delta));draw()
+        self.button(bar,"다음",lambda:go(1)).pack(side="right");self.button(bar,"이전",lambda:go(-1)).pack(side="right",padx=5)
+        def open_link(ident):
+            self._connection_selected=ident;self.show("connections")
+        def draw(e=None):
+            view.delete("all");w,h=view.winfo_width(),view.winfo_height()
+            subset=links[page[0]*page_size:(page[0]+1)*page_size]
+            count.set(f"연결 {len(links)}개 · {page[0]+1}/{pages} 페이지")
+            if not subset:
+                view.create_text(w/2,h/2,text="아직 연결된 지식이 없어요.",fill="#d9cdb8",font=(FONT,13));return
+            ids=list(dict.fromkeys(i for r in subset for i in r["pair"]))
+            pos={ident:(w*.5+max(35,w*.34)*math.cos(math.tau*j/len(ids)-math.pi/2),h*.5+max(30,h*.34)*math.sin(math.tau*j/len(ids)-math.pi/2)) for j,ident in enumerate(ids)}
+            snapshot={ident:title for r in subset for ident,title in zip(r["pair"],r["titles"])}
+            for r in subset:
+                a,b=r["pair"];p,q=pos[a],pos[b];tag="edge-"+r["id"]
+                view.create_line(*p,*q,fill="#d6b574" if a in rows and b in rows else "#777f91",width=2,dash=() if a in rows and b in rows else (3,4),tags=tag)
+                mx,my=(p[0]+q[0])/2,(p[1]+q[1])/2
+                view.create_text(mx,my,text=r["name"][:15],fill="#ffe1a3",font=(FONT,9,"bold"),tags=tag)
+                view.tag_bind(tag,"<Button-1>",lambda e,i=r["id"]:open_link(i))
+            for ident,(x,y) in pos.items():
+                tag="node-"+str(ident);available=ident in rows
+                view.create_oval(x-12,y-12,x+12,y+12,fill="#293a52",outline="#9dc4d4" if available else "#777f91",tags=tag)
+                view.create_text(x,y,text="✦",fill="#f4dba5" if available else "#777f91",font=(FONT,15),tags=tag)
+                title=rows[ident]["title"] if available else snapshot[ident]
+                view.create_text(x,y+23,text=title[:17]+("…" if len(title)>17 else ""),fill="#e7e0d1",font=(FONT,9),width=120,tags=tag)
+                if available:view.tag_bind(tag,"<Button-1>",lambda e,i=ident:self.open_knowledge(i))
+        view.bind("<Configure>",draw)
     def category_detail(self,cat):
         for child in self.content.winfo_children():child.destroy()
         self.heading(cat,"별 하나가 학습한 지식입니다. 연결선은 내용이나 세부 분야가 유사한 기록입니다.")

@@ -8,7 +8,7 @@ from datetime import date,timedelta
 from PIL import ImageGrab
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import app
-from omni import core,life,life_expansion,life_story,decor,character,daily_event,village,companion,discoveries
+from omni import core,life,life_expansion,life_story,decor,character,daily_event,village,companion,discoveries,room_growth,knowledge_links
 
 def main():
     out=Path("ui-preview");out.mkdir(exist_ok=True)
@@ -105,6 +105,12 @@ def main():
             total=character.calculate(s,day).total
             for key in ("tomes","plant","globe"):decor.toggle(s,key,total)
             snap("decor-night","decor")
+            # Synthetic wardrobe and drag-layout settings, no production records.
+            room_growth.move(s,"tomes",201,284,total)
+            room_growth.set_outfit(s,"indigo",total)
+            snap("decor-custom","decor","낮")
+            snap("wardrobe","wardrobe","낮")
+
             snap("female-character","character")
             snap("female-home","home")
             snap("female-home-day","home","낮")
@@ -129,6 +135,19 @@ def main():
             snap("proof","proof")
             snap("skills","skills")
             snap("honor","honor")
+            records=life_expansion.load(s)["honors"]
+            if room_growth.tier(total)[1]:
+                room_growth.set_exhibit(s,0,records[0]["id"],total)
+                if room_growth.tier(total)[1]>1:room_growth.set_exhibit(s,1,records[1]["id"],total)
+            snap("room-gallery","room_gallery","낮")
+            pair=knowledge_links.recommend(knowledge_links.learned(s))
+            if pair:
+                link=knowledge_links.save_link(s,pair,"두 지식의 새로운 관점","서로 다른 분야의 관점을 비교하며 새로운 질문을 떠올렸습니다.",day)
+                w._connection_selected=link["id"]
+            snap("connection-lab","connections","낮")
+            snap("connection-graph","connection_graph")
+            snap("connection-universe","map")
+
             w._honor_mode="gallery";snap("honor-gallery","honor");w._honor_mode="records"
             w._honor_mode="badges";snap("honor-badges","honor","낮");w._honor_mode="records"
 

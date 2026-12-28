@@ -54,6 +54,8 @@ def order(store):
     return list(dict.fromkeys([k for k in raw if isinstance(k,str) and k in BY_KEY]+list(NAV_KEYS))) if isinstance(raw,list) else list(NAV_KEYS)
 
 def destination(page):
+    if page in ("room_gallery","wardrobe"):return "home"
+    if page in ("connections","connection_graph"):return "world_observatory"
     return page if page in BY_KEY else "world_training" if page=="character" else "home" if page in ("decor","daily_event","event_journal","home_explore") else PAGE_SPACE.get(page)
 
 def page_status(store,today):
@@ -143,9 +145,9 @@ class VillageScene(Scene):
     key bindings, nested event loops, fullscreen capture, or state writes.
     """
     KEYS={"left":(-1,0),"a":(-1,0),"right":(1,0),"d":(1,0),"up":(0,-1),"w":(0,-1),"down":(0,1),"s":(0,1)}
-    def __init__(self,parent,callback,phase="밤",font="Malgun Gothic",gender="male",rank=0,start="home",status=None,remember=None,animated=True,guide=None,accessory=0,discovery_node=None,on_discovery=None):
+    def __init__(self,parent,callback,phase="밤",font="Malgun Gothic",gender="male",rank=0,start="home",status=None,remember=None,animated=True,guide=None,accessory=0,discovery_node=None,on_discovery=None,outfit="rank"):
         super().__init__(parent,MAP,callback,phase,font)
-        self.walker=village.Walker(start);self.gender=gender;self.rank=rank
+        self.walker=village.Walker(start);self.gender=gender;self.rank=rank;self.outfit=outfit
         self.status=status or (lambda text:None);self.remember=remember or (lambda node:None)
         self.guide=guide;self.accessory=accessory;self.discovery_node=discovery_node;self.on_discovery=on_discovery;self.discovery_box=None;self.dog_photos={};self.npc_boxes={};self.npc_photos=[]
         self.patrols={key:residents.Patrol(key,phase) for key in adventure.FIELD_GUIDES} if guide else {}
@@ -199,7 +201,7 @@ class VillageScene(Scene):
         key=(self.walker.facing,f,width,height)
         if self._sprite_key!=key:
             if key not in self.sprite_photos:
-                im=village.sprite(self.gender,self.rank,key[0],key[1]).resize((width,height),Image.Resampling.NEAREST)
+                im=village.sprite(self.gender,self.rank,key[0],key[1],self.outfit).resize((width,height),Image.Resampling.NEAREST)
                 self.sprite_photos[key]=ImageTk.PhotoImage(im,master=self)
             self.itemconfigure(self._sprite_item,image=self.sprite_photos[key]);self._sprite_key=key
         self.coords(self._shadow,px-width*.32,py-4,px+width*.32,py+2)
@@ -384,10 +386,10 @@ class InteriorScene(Scene):
     """
     KEYS=VillageScene.KEYS
     def __init__(self,parent,space,callback,phase="밤",font="Malgun Gothic",gender="male",rank=0,
-                 position=None,status=None,remember=None,animated=True,background=None):
+                 position=None,status=None,remember=None,animated=True,background=None,outfit="rank"):
         from . import interior
         super().__init__(parent,space,callback,phase,font)
-        self.walker=interior.Walker(space.key,position);self.gender=gender;self.rank=rank
+        self.walker=interior.Walker(space.key,position);self.gender=gender;self.rank=rank;self.outfit=outfit
         self.status=status or (lambda value:None);self.remember=remember or (lambda point:None)
         self.animated=animated;self.background=background;self.zoom=1.
         self.held_keys=set();self.sprite_photos={};self._sprite_key=None;self._last_caption=None
@@ -462,7 +464,7 @@ class InteriorScene(Scene):
         key=(self.walker.facing,frame,width,height)
         if key!=self._sprite_key:
             if key not in self.sprite_photos:
-                image=village.sprite(self.gender,self.rank,key[0],key[1]).resize((width,height),Image.Resampling.NEAREST)
+                image=village.sprite(self.gender,self.rank,key[0],key[1],self.outfit).resize((width,height),Image.Resampling.NEAREST)
                 self.sprite_photos[key]=ImageTk.PhotoImage(image,master=self)
             self.itemconfigure(self._sprite_item,image=self.sprite_photos[key]);self._sprite_key=key
         self.coords(self._shadow,px-width*.32,py-3,px+width*.32,py+2)
