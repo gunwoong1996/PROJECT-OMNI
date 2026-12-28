@@ -50,6 +50,12 @@ def line_icon(name,color,size=18):
     def circle(box):d.ellipse(tuple(round(x*3) for x in box),outline=color,width=5)
     if name=="home":
         line([(3,11),(12,3),(21,11)]);line([(5,10),(5,21),(19,21),(19,10)]);line([(10,21),(10,15),(14,15),(14,21)])
+    elif name=="profile":
+        circle((8,3,16,11));d.rounded_rectangle((12,39,60,65),radius=10,outline=color,width=5)
+    elif name=="activity":
+        rect((3,5,21,21),2);line([(3,9),(21,9)]);line([(7,2),(7,7)]);line([(17,2),(17,7)]);line([(7,15),(10,18),(17,12)])
+    elif name in ("skills","journey","honor","philosophy","timeline","proof"):
+        rect((6,3,18,21),2);line([(8,8),(16,8)]);line([(8,13),(16,13)]);line([(8,17),(13,17)])
     elif name=="growth":
         line([(3,20),(8,15),(12,17),(20,6)]);line([(14,6),(20,6),(20,12)])
     elif name=="learn":

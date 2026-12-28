@@ -13,7 +13,7 @@ from omni import core, ai, chatgpt, local_ai, provider, updater, __version__
 from omni.art import room_image, galaxy
 from omni import knowledge_art, collectible_art, weather, knowledge, sources
 from PIL import ImageTk
-from omni import ui_theme, cloud_state, rpg_ui, record_images
+from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation
 from omni.cloud_ui import CloudUI
 
 FONT="Malgun Gothic"
@@ -25,7 +25,19 @@ THEMES={
     "밤":("#10151F","#1B2332","#F1F3F5","#D4B483","#A9B5C7","#283347","#38465C","#141C29"),
 }
 BG,PAPER,INK,ACC,MUTED,SOFT,LINE,NAV=THEMES["밤"]
-NAV_ITEMS=[("home","⌂","나의 방"),("growth","✦","두 세계의 성장"),("learn","✦","오늘의 지식"),("library","▤","백과사전"),("map","✧","지식 우주"),("gift","◇","별빛 우편함"),("review","✉","망각 우체통"),("collection","▦","소장품 전시장"),("notes","✎","생각 기록"),("settings","⚙","설정")]
+NAV_ITEMS=[("home","⌂","나의 방"),("profile","♙","나의 인물도감"),("growth","✦","두 세계의 성장"),
+    ("activity","▦","성실함의 기록"),("skills","✧","인생 스킬트리"),("journey","◇","미지의 여정"),
+    ("learn","✦","오늘의 지식"),("library","▤","백과사전"),("map","✧","지식 우주"),("review","✉","망각 우체통"),
+    ("gift","◇","별빛 우편함"),("collection","▦","소장품 전시장"),("honor","✦","명예의 전당"),
+    ("notes","✎","생각 기록"),("philosophy","▤","나의 철학"),("timeline","✧","인생 연대기"),
+    ("proof","◇","나를 증명하기"),("settings","⚙","설정")]
+FUTURE={"skills":("인생 스킬트리","현실에서 쌓은 능력과 학습 기록을 연결하는 성장 지도","v5.6"),
+    "journey":("미지의 여정","단기·장기 목표와 버킷리스트를 기록하는 모험 지도","v5.8"),
+    "honor":("명예의 전당","업적, 성취, 자격증과 인증 자료를 전시하는 공간","v5.6"),
+    "philosophy":("나의 철학","가치관과 신념의 변화 기록","v5.7"),
+    "timeline":("인생 연대기","삶의 중요한 사건을 시간순으로 기록","v5.7"),
+    "proof":("나를 증명하기","선택한 기록만 타인에게 보여주는 공개용 인생 프로필","v6.0")}
+
 
 class Omni(tk.Tk,CloudUI):
     def __init__(self):
@@ -111,45 +123,114 @@ class Omni(tk.Tk,CloudUI):
         self.footer.pack(fill="x",side="bottom")
         self.refresh_nav()
     def refresh_nav(self):
+        old_canvas=getattr(self,"nav_canvas",None)
+        offset=old_canvas.yview()[0] if old_canvas is not None and old_canvas.winfo_exists() else 0
         for child in self.nav.winfo_children():child.destroy()
         self.nav.configure(bg=NAV)
-        self.label(self.nav,"✦  OMNI",25,True,bg=NAV,fg="#D4B483",family=DISPLAY_FONT).pack(anchor="w",pady=(5,0))
-        self.label(self.nav,"작은 방, 무한한 우주",10,bg=NAV,fg="#A9B5C7").pack(anchor="w",pady=(3,16))
-        items={page:(icon,title) for page,icon,title in NAV_ITEMS}
-        order=self.store.nav_order(list(items))
-        drag={"page":None,"y":0}
-        def press(e,page):
-            drag.update(page=page,y=e.y_root)
-        def release(e,page):
-            if drag["page"]!=page:return
-            if abs(e.y_root-drag["y"])<7:
-                self.show(page);return
-            target=next((key for key,widget in widgets.items() if widget.winfo_rooty()<=e.y_root<widget.winfo_rooty()+widget.winfo_height()),None)
-            if target is None:
-                target=order[0] if e.y_root<widgets[order[0]].winfo_rooty() else order[-1]
-            if target!=page:
-                old=order.index(page);new=order.index(target)
-                order.pop(old);order.insert(new,page)
-                self.store.save_nav_order(order);self.refresh_nav()
-        widgets={}
-        for page in order:
-            icon,title=items[page]
-            selected=self.page==page
-            color="#2C394D" if selected else NAV
-            foreground="#E6C898" if selected else "#C8D1DF"
-            b=tk.Label(self.nav,text="  "+title,image=ui_theme.icon(self,page,foreground),compound="left",bg=color,fg=foreground,
-                       font=(FONT,11,"bold" if selected else "normal"),anchor="w",padx=10,pady=6,cursor="hand2",
-                       highlightthickness=1,highlightbackground="#A98A59" if selected else NAV)
-            b.pack(fill="x",pady=2)
-            widgets[page]=b
-            b.bind("<Button-1>",lambda e,x=page:press(e,x))
-            b.bind("<ButtonRelease-1>",lambda e,x=page:release(e,x))
-            b.bind("<Enter>",lambda e,b=b:b.configure(bg="#334258"))
-            b.bind("<Leave>",lambda e,b=b,c=color:b.configure(bg=c))
-        self.label(self.nav,"메뉴를 끌어 순서 변경",9,bg=NAV,fg="#8E9BAD").pack(anchor="w",pady=(4,0))
+        self.label(self.nav,"✦  OMNI",24,True,bg=NAV,fg="#D4B483",family=DISPLAY_FONT).pack(anchor="w",pady=(0,0))
+        self.label(self.nav,"작은 방, 무한한 우주",9,bg=NAV,fg="#A9B5C7").pack(anchor="w",pady=(2,7))
+        grouped=navigation.mode(self.store)=="grouped"
+        def switch():
+            self.store.set("nav_mode","free" if grouped else "grouped");self.refresh_nav()
+        mode=self.label(self.nav,"그룹형  ⇄  자유 순서" if grouped else "자유 순서  ⇄  그룹형",9,True,bg="#29374B",fg="#E6C898",cursor="hand2",pady=5)
+        mode.pack(fill="x",pady=(0,4));mode.bind("<Button-1>",lambda e:switch())
+        mode.configure(takefocus=True);mode.bind("<Return>",lambda e:switch())
         self.label(self.nav,"PROJECT : OMNI  v."+__version__,9,bg=NAV,fg="#8E9BAD").pack(side="bottom",anchor="w")
-        self.label(self.nav,textvariable=self.cloud_mode_var,size=9,bg=NAV,fg="#C8D1DF",wraplength=184,justify="left").pack(side="bottom",anchor="w",pady=(4,0))
-        self.label(self.nav,"제2의 인생",10,bg=NAV,fg="#D4B483").pack(side="bottom",anchor="w",pady=6)
+        self.label(self.nav,textvariable=self.cloud_mode_var,size=9,bg=NAV,fg="#C8D1DF",wraplength=184,justify="left").pack(side="bottom",anchor="w",pady=(2,0))
+        self.label(self.nav,"끌어서 정렬 · 스크롤",8,bg=NAV,fg="#8E9BAD").pack(side="bottom",anchor="w",pady=3)
+        outer=tk.Frame(self.nav,bg=NAV);outer.pack(fill="both",expand=True)
+        canvas=tk.Canvas(outer,bg=NAV,bd=0,highlightthickness=0);canvas.pack(side="left",fill="both",expand=True)
+        self.nav_canvas=canvas
+        scroll=ttk.Scrollbar(outer,command=canvas.yview);scroll.pack(side="right",fill="y");canvas.configure(yscrollcommand=scroll.set)
+        self.nav_list=tk.Frame(canvas,bg=NAV);inside=canvas.create_window(0,0,anchor="nw",window=self.nav_list)
+        self.nav_list.bind("<Configure>",lambda e:canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>",lambda e:canvas.itemconfigure(inside,width=e.width))
+        def wheel(e):
+            canvas.yview_scroll(-1 if e.delta>0 else 1,"units");return "break"
+        for w in (outer,canvas,self.nav_list):w.bind("<MouseWheel>",wheel)
+        items={p:t for p,_,t in NAV_ITEMS};order=navigation.order_for(self.store)
+        groups=navigation.group_order(self.store)
+        try:collapsed=set(json.loads(self.store.get("nav_collapsed",'["collect","life"]')))
+        except (ValueError,TypeError):collapsed={"collect","life"}
+        active=navigation.OWNER.get(self.page)
+        drag={"key":None,"y":0};widgets={};headers={}
+        def press(e,key):drag.update(key=key,y=e.y_root)
+        def target_at(e,mapping):
+            return next((k for k,w in mapping.items() if w.winfo_rooty()<=e.y_root<w.winfo_rooty()+w.winfo_height()),None)
+        def release(e,key):
+            if drag["key"]!=key:return
+            if abs(e.y_root-drag["y"])<7:
+                if key.startswith("@"):
+                    g=key[1:]
+                    if g in collapsed:collapsed.remove(g)
+                    else:collapsed.add(g)
+                    self.store.set("nav_collapsed",json.dumps(sorted(collapsed)));self.refresh_nav()
+                else:self.show(key)
+                return
+            if key.startswith("@"):
+                target=target_at(e,headers)
+                if target and target!=key[1:]:
+                    self.store.set("nav_groups",json.dumps(navigation.move(groups,key[1:],target)));self.refresh_nav()
+                return
+            target=target_at(e,widgets)
+            if not target:return
+            if target!=key:
+                if grouped and navigation.OWNER[key]!=navigation.OWNER[target]:
+                    self.store.set("nav_mode","free")
+                    # Start from the displayed group sequence before moving across groups.
+                    current=[p for g in groups for p in navigation.group_pages(self.store,g)]
+                else:current=order
+                self.store.save_nav_order(navigation.move(current,key,target));self.refresh_nav()
+        def bind(w,key):
+            w.bind("<Button-1>",lambda e:press(e,key));w.bind("<ButtonRelease-1>",lambda e:release(e,key))
+            w.bind("<MouseWheel>",wheel);w.configure(takefocus=True)
+            def keyboard(e):
+                class Event: y_root=0
+                fake=Event();press(fake,key);release(fake,key)
+            w.bind("<Return>",keyboard);w.bind("<space>",keyboard)
+        def item(page,indent=False):
+            selected=self.page==page;color="#2C394D" if selected else NAV
+            foreground="#E6C898" if selected else "#A4ADBB" if page in FUTURE else "#C8D1DF"
+            title=items[page]+(" · 예정" if page in FUTURE else "")
+            w=tk.Label(self.nav_list,text=" "+title,image=ui_theme.icon(self,page,foreground,16),compound="left",bg=color,fg=foreground,
+                        font=(FONT,9 if indent else 10,"bold" if selected else "normal"),anchor="w",padx=5 if indent else 7,pady=4,cursor="hand2",
+                        highlightthickness=1,highlightbackground="#A98A59" if selected else NAV)
+            w.pack(fill="x",padx=(9 if indent else 0,0),pady=1)
+            widgets[page]=w;bind(w,page)
+            w.bind("<Enter>",lambda e,b=w:b.configure(bg="#334258"));w.bind("<Leave>",lambda e,b=w,c=color:b.configure(bg=c))
+        if grouped:
+            for g in groups:
+                name,pages=navigation.GROUPS[g]
+                if len(pages)==1:
+                    item(pages[0]);headers[g]=widgets[pages[0]]
+                    # A singleton may be reordered as a category by dragging in grouped view.
+                    def single_release(e,p=pages[0],g=g):
+                        if abs(e.y_root-drag["y"])>=7:
+                            target=target_at(e,headers)
+                            if target and target!=g:
+                                self.store.set("nav_groups",json.dumps(navigation.move(groups,g,target)));self.refresh_nav();return
+                        release(e,p)
+                    widgets[pages[0]].bind("<ButtonRelease-1>",single_release)
+                    continue
+                expanded=g not in collapsed or (g==active and getattr(self,"_nav_auto_expand",False))
+                if expanded and g in collapsed:
+                    collapsed.remove(g);self.store.set("nav_collapsed",json.dumps(sorted(collapsed)))
+                head=self.label(self.nav_list,("▾  " if expanded else "▸  ")+name,10,True,bg="#223044",fg="#D4B483",anchor="w",padx=5,pady=4,cursor="hand2")
+                head.pack(fill="x",pady=(5,1));headers[g]=head;bind(head,"@"+g)
+                if expanded:
+                    for page in navigation.group_pages(self.store,g):item(page,True)
+        else:
+            for page in order:item(page)
+        self.nav_widgets=widgets;self.nav_headers=headers
+        self._nav_auto_expand=False
+        canvas.update_idletasks();canvas.yview_moveto(offset)
+        selected=widgets.get(self.page)
+        if selected and getattr(self,"_nav_scroll_to_page",False):
+            self._nav_scroll_to_page=False
+            height=max(1,self.nav_list.winfo_height())
+            top=selected.winfo_y();view=canvas.yview()
+            if top/height<view[0] or (top+selected.winfo_height())/height>view[1]:
+                canvas.yview_moveto(max(0,(top-30)/height))
     def recolor(self):
         self.apply_palette();self.styles()
         for w in (self.shell,self.main,self.header,self.content):w.configure(bg=BG)
@@ -172,7 +253,7 @@ class Omni(tk.Tk,CloudUI):
         if day_changed:
             self.store.sync(day);self.store.prepare_review(day)
         if changed:
-            if self.page in ("home","growth","learn","gift","map","review"):
+            if self.page in ("home","growth","learn","gift","map","review","profile","activity"):
                 self.show(self.page)
             if day_changed:self.auto()
         self.cloud_tick()
@@ -200,11 +281,12 @@ class Omni(tk.Tk,CloudUI):
     def show(self,page):
         self.dismiss_reward()
         if self.cloud_pending and page!="settings":page="settings"
-        self.page=page;self.recolor()
+        self.page=page;self.recolor();self._nav_auto_expand=True;self._nav_scroll_to_page=True
         self.header_title.configure(text=next((title for key,_,title in NAV_ITEMS if key==page),"OMNI"))
         self.refresh_nav()
         for child in self.content.winfo_children():child.destroy()
-        getattr(self,"view_"+page)()
+        if page in FUTURE:self.view_future(page)
+        else:getattr(self,"view_"+page)()
     def dismiss_reward(self):
         job=getattr(self,"_reward_job",None)
         if job is not None:
@@ -273,6 +355,8 @@ class Omni(tk.Tk,CloudUI):
         identity=tk.Frame(profile,bg=PAPER);identity.pack(side="left",fill="x",expand=True)
         self.label(identity,self.store.get("nickname","초보 탐구자"),11,True,wraplength=150,justify="left").pack(anchor="w")
         self.label(identity,f"Lv. {lv:02}",21,True,fg=ACC,family=DISPLAY_FONT).pack(anchor="w")
+        for w in (profile,crest,identity,*identity.winfo_children()):
+            w.configure(cursor="hand2");w.bind("<Button-1>",lambda e:self.show("profile"))
         exp=tk.Frame(right,bg=PAPER);exp.pack(fill="x",pady=(2,0))
         self.label(exp,"EXP",9,True,fg=MUTED,family=DISPLAY_FONT).pack(side="left")
         self.label(exp,f"{xp} / 100",9,True,fg=ACC,family=DISPLAY_FONT).pack(side="right")
@@ -313,6 +397,157 @@ class Omni(tk.Tk,CloudUI):
             self.label(c,str(value),19,True,family=DISPLAY_FONT).pack(anchor="w")
             for widget in (c,*c.winfo_children()):
                 widget.bind("<Button-1>",lambda e,p=target:self.show(p));widget.configure(cursor="hand2")
+    def view_future(self,page):
+        title,description,version=FUTURE[page]
+        self.heading(title,description)
+        box=self.card(self.content,rounded=True,padx=24,pady=20);box.pack(fill="x",pady=12)
+        self.label(box,"개발 예정",12,True,fg=ACC).pack(anchor="w")
+        self.label(box,description,16,True,wraplength=600,justify="left").pack(anchor="w",pady=8)
+        self.label(box,version+" 목표 · 아직 데이터 입력 및 공개 기능은 제공되지 않습니다.",10,fg=MUTED,wraplength=570,justify="left").pack(anchor="w")
+        self.button(box,"나의 인물도감으로",lambda:self.show("profile"),True).pack(anchor="w",pady=(16,0))
+    def view_profile(self):
+        self.heading("나의 인물도감","나를 소개하는 기록 · 실제 활동에 따라 성장하는 개인 프로필")
+        state=life.load(self.store)["profile"];k,g,n,lv,xp=self.store.stats()
+        hero=self.card(self.content,rounded=True,padx=12,pady=10);hero.pack(fill="x",pady=(0,8))
+        crest=tk.Label(hero,bg=PAPER,bd=0)
+        crest._photo=ImageTk.PhotoImage(rpg_ui.emblem(1),master=crest);crest.configure(image=crest._photo)
+        crest.pack(side="left",padx=(0,12))
+        buttons=tk.Frame(hero,bg=PAPER);buttons.pack(side="right")
+        self.button(buttons,"프로필 수정",self.edit_life_profile,True).pack(fill="x",pady=2)
+        self.button(buttons,"닉네임 수정",self.edit_nickname).pack(fill="x",pady=2)
+        identity=tk.Frame(hero,bg=PAPER);identity.pack(side="left",fill="x",expand=True)
+        self.label(identity,self.store.get("nickname","초보 탐구자"),17,True,fg=INK,wraplength=330,justify="left").pack(anchor="w")
+        self.label(identity,f"Lv. {lv:02}  ·  EXP {xp}/100",12,True,fg=ACC,family=DISPLAY_FONT).pack(anchor="w")
+        self.label(identity,state.get("occupation") or "직업 / 하는 일을 기록해 보세요",10,fg=MUTED,wraplength=290,justify="left").pack(anchor="w")
+        rpg_ui.PixelMeter(identity,xp,PAPER,ACC,SOFT,ui_theme.mix(ACC,"#ffffff",.35)).pack(fill="x",pady=(4,0))
+        split=tk.Frame(self.content,bg=BG);split.pack(fill="both",expand=True)
+        left=self.card(split,rounded=True,padx=12,pady=10);left.pack(side="left",fill="both",expand=True,padx=(0,8))
+        right=self.card(split,rounded=True,padx=12,pady=10);right.pack(side="right",fill="both",expand=True)
+        self.label(left,"성장 지표",13,True).pack(anchor="w")
+        self.label(left,"누적 실적 / 첫 목표 · 인격 평가 아님",9,fg=MUTED).pack(anchor="w",pady=(0,4))
+        for name,value,goal,caption in life.indicators(self.store,self.day):
+            row=tk.Frame(left,bg=PAPER);row.pack(fill="x",pady=(2,0))
+            self.label(row,name+" · "+caption,9,True).pack(side="left")
+            self.label(row,f"{value:,} / {goal:,}",9,True,fg=ACC).pack(side="right")
+            rpg_ui.PixelMeter(left,min(100,value*100/goal),PAPER,ACC,SOFT,ui_theme.mix(ACC,"#ffffff",.35)).pack(fill="x",pady=(0,2))
+        self.label(right,"나라는 사람",13,True).pack(anchor="w",pady=(0,5))
+        detail=tk.Frame(right,bg=PAPER);detail.pack(fill="both",expand=True)
+        t=tk.Text(detail,width=1,height=1,wrap="word",bg=PAPER,fg=INK,font=(FONT,10),bd=0,padx=4,pady=4,spacing3=5)
+        sb=ttk.Scrollbar(detail,command=t.yview);sb.pack(side="right",fill="y");t.configure(yscrollcommand=sb.set);t.pack(fill="both",expand=True)
+        t.tag_configure("section",foreground=ACC,font=(FONT,10,"bold"))
+        for key,label,_ in life.FIELDS:
+            t.insert("end",label+"\n","section");t.insert("end",(state.get(key) or "아직 기록하지 않음")+"\n\n")
+        t.configure(state="disabled")
+        self.label(right,"비공개 · 계정 기록 / 로컬 모드는 이 PC",9,fg=MUTED,wraplength=270,justify="left").pack(anchor="w",pady=(4,0))
+    def edit_life_profile(self):
+        win=tk.Toplevel(self);win.title("나의 인물도감 수정");win.transient(self);win.geometry("540x540");win.grab_set()
+        f=ttk.Frame(win,padding=14);f.pack(fill="both",expand=True)
+        values=life.load(self.store)["profile"];inputs={}
+        for key,label,limit in life.FIELDS:
+            ttk.Label(f,text=f"{label} ({limit}자)").pack(anchor="w",pady=(5,2))
+            if limit<=160:
+                var=tk.StringVar(value=values.get(key,""));ttk.Entry(f,textvariable=var).pack(fill="x");inputs[key]=var
+            else:
+                t=tk.Text(f,height=3 if key=="values" else 4,wrap="word",font=(FONT,10),bg=PAPER,fg=INK,bd=1)
+                t.insert("1.0",values.get(key,""));t.pack(fill="x");inputs[key]=t
+        def save_profile():
+            try:life.save_profile(self.store,{key:(val.get("1.0","end-1c") if isinstance(val,tk.Text) else val.get()) for key,val in inputs.items()})
+            except (ValueError,sqlite3.Error) as exc:messagebox.showwarning("인물도감",str(exc),parent=win);return
+            win.destroy();self.show("profile");self.status.set("인물도감 저장 완료")
+        actions=ttk.Frame(f);actions.pack(fill="x",pady=12)
+        self.button(actions,"저장",save_profile,True).pack(side="right")
+        self.button(actions,"취소",win.destroy).pack(side="right",padx=5)
+    def view_activity(self):
+        from datetime import date,timedelta
+        self.heading("성실함의 기록","현실의 노력과 앱 활동을 기록합니다 · 직접 입력한 활동은 자기 기록입니다")
+        s=life.summary(self.store,self.day)
+        metrics=tk.Frame(self.content,bg=BG);metrics.pack(fill="x",pady=(0,6))
+        for idx,(name,value) in enumerate((("누적 활동일",f"{s['days']:,}일"),("연속 활동",f"{s['streak']:,}일"),("기록한 시간",f"{s['minutes']//60}시간 {s['minutes']%60}분"),("운동 거리",f"{s['km']:,.2f}km"))):
+            c=self.card(metrics,rounded=True,padx=8,pady=6);c.grid(row=0,column=idx,sticky="nsew",padx=3)
+            metrics.grid_columnconfigure(idx,weight=1,uniform="activity")
+            self.label(c,name,9,fg=MUTED).pack(anchor="w");self.label(c,value,15,True,fg=ACC,family=DISPLAY_FONT).pack(anchor="w")
+        heat=self.card(self.content,rounded=True,padx=10,pady=5);heat.pack(fill="x",pady=(0,6))
+        header=tk.Frame(heat,bg=PAPER);header.pack(fill="x")
+        self.label(header,"활동 달력 · 최근 26주",10,True).pack(side="left")
+        self.label(header,"연한색  →  진한색: 기록 수",9,fg=MUTED).pack(side="right")
+        can=tk.Canvas(heat,height=83,bg=PAPER,highlightthickness=0);can.pack(fill="x")
+        selected=tk.StringVar(value=getattr(self,"_activity_day","전체"))
+        filter_cat=tk.StringVar(value=getattr(self,"_activity_category","전체"))
+        def draw_calendar(event=None):
+            can.delete("all");width=max(1,can.winfo_width());step=min(24,(width-25)/26)
+            today=date.fromisoformat(self.day);start=today-timedelta(days=today.weekday()+25*7)
+            colors=[SOFT,ui_theme.mix(SOFT,ACC,.35),ui_theme.mix(SOFT,ACC,.62),ACC,ui_theme.mix(ACC,INK,.24)]
+            for col in range(26):
+                for row in range(7):
+                    d=start+timedelta(days=col*7+row)
+                    if d>today:continue
+                    key=d.isoformat();n=s["counts"].get(key,0);x=20+col*step;y=2+row*11
+                    item=can.create_rectangle(x,y,x+max(2,step-3),y+8,fill=colors[min(n,4)],outline=INK if key==selected.get() else "",width=1)
+                    can.tag_bind(item,"<Button-1>",lambda e,k=key:choose_day(k))
+            for row,label in ((0,"월"),(2,"수"),(4,"금"),(6,"일")):can.create_text(9,6+row*11,text=label,fill=MUTED,font=(FONT,7))
+            can.create_text(width-4,80,text="",anchor="e",fill=MUTED)
+        controls=tk.Frame(self.content,bg=BG);controls.pack(fill="x",pady=(0,4))
+        self.button(controls,"활동 추가",lambda:self.edit_activity(),True).pack(side="right")
+        self.button(controls,"전체 날짜",lambda:choose_day("전체")).pack(side="left")
+        self.label(controls," 날짜:",9,fg=MUTED).pack(side="left")
+        entry=ttk.Entry(controls,textvariable=selected,width=11);entry.pack(side="left",padx=3)
+        self.button(controls,"조회",lambda:choose_day(selected.get())).pack(side="left")
+        cb=ttk.Combobox(controls,textvariable=filter_cat,values=("전체",)+life.CATEGORIES,state="readonly",width=8);cb.pack(side="left",padx=4)
+        table=self.card(self.content,padx=5,pady=5);table.pack(fill="both",expand=True)
+        actions=tk.Frame(table,bg=PAPER);actions.pack(side="bottom",fill="x",pady=(4,0))
+        note=self.label(actions,"기록 선택 후 수정 / 삭제",9,fg=MUTED);note.pack(side="left")
+        frame=tk.Frame(table,bg=PAPER);frame.pack(fill="both",expand=True)
+        tree=ttk.Treeview(frame,columns=("day","cat","title","duration","distance"),show="headings",selectmode="browse",height=4)
+        for col,label,width in (("day","날짜",104),("cat","분야",65),("title","활동",190),("duration","분",55),("distance","km",55)):
+            tree.heading(col,text=label);tree.column(col,width=width,minwidth=45,stretch=col=="title",anchor="w" if col=="title" else "center")
+        sb=ttk.Scrollbar(frame,command=tree.yview);sb.pack(side="right",fill="y");tree.configure(yscrollcommand=sb.set);tree.pack(fill="both",expand=True)
+        records={r["id"]:r for r in s["rows"]}
+        def edit():
+            if tree.selection():self.edit_activity(records[tree.selection()[0]])
+        def delete():
+            if not tree.selection():return
+            key=tree.selection()[0]
+            if messagebox.askyesno("활동 삭제","선택한 활동을 삭제할까요?",parent=self):
+                life.delete_activity(self.store,key);self.show("activity");self.status.set("활동 삭제 완료")
+        self.button(actions,"삭제",delete).pack(side="right")
+        self.button(actions,"수정",edit).pack(side="right",padx=4)
+        def populate():
+            tree.delete(*tree.get_children())
+            day=selected.get();category=filter_cat.get()
+            for r in sorted(s["rows"],key=lambda r:r["day"],reverse=True):
+                if (day=="전체" or r["day"]==day) and (category=="전체" or r["category"]==category):
+                    tree.insert("","end",iid=r["id"],values=(r["day"],r["category"],r["title"],r["minutes"] or "—",r["km"] or "—"))
+            automatic=s["automatic"].get(day,0) if day!="전체" else sum(s["automatic"].values())
+            note.configure(text=f"직접 입력 {len(tree.get_children())}개 · 앱 활동 {automatic}회")
+            self._activity_day=day;self._activity_category=category;draw_calendar()
+        def choose_day(value):
+            if value!="전체":
+                try:life.day_string(value)
+                except ValueError as exc:messagebox.showwarning("날짜",str(exc),parent=self);return
+            selected.set(value);populate()
+        cb.bind("<<ComboboxSelected>>",lambda e:populate());entry.bind("<Return>",lambda e:choose_day(selected.get()))
+        can.bind("<Configure>",draw_calendar)
+        tree.bind("<Double-1>",lambda e:edit())
+        populate()
+    def edit_activity(self,record=None):
+        win=tk.Toplevel(self);win.title("활동 수정" if record else "활동 추가");win.transient(self);win.geometry("470x450");win.grab_set()
+        f=ttk.Frame(win,padding=14);f.pack(fill="both",expand=True)
+        record=record or {};default_day=getattr(self,"_activity_day","전체")
+        if default_day=="전체" or default_day>self.day:default_day=self.day
+        data={key:tk.StringVar(value=str(record.get(key,default))) for key,default in (("day",default_day),("category","운동"),("title",""),("minutes",""),("km",""))}
+        for key,label in (("day","날짜 (YYYY-MM-DD)"),("category","분야"),("title","활동 이름"),("minutes","소요 시간 (분 · 선택)"),("km","운동 거리 (km · 선택)")):
+            ttk.Label(f,text=label).pack(anchor="w",pady=(4,1))
+            if key=="category":ttk.Combobox(f,textvariable=data[key],values=life.CATEGORIES,state="readonly").pack(fill="x")
+            else:ttk.Entry(f,textvariable=data[key]).pack(fill="x")
+        ttk.Label(f,text="메모 (선택, 500자)").pack(anchor="w",pady=(5,1))
+        note=tk.Text(f,height=3,wrap="word",font=(FONT,10),bg=PAPER,fg=INK);note.insert("1.0",record.get("note",""));note.pack(fill="x")
+        def save():
+            try:r=life.put_activity(self.store,**{k:v.get() for k,v in data.items()},note=note.get("1.0","end-1c"),today=self.day,ident=record.get("id"))
+            except (ValueError,sqlite3.Error) as exc:messagebox.showwarning("활동 기록",str(exc),parent=win);return
+            self._activity_day=r["day"];self._activity_category="전체"
+            win.destroy();self.show("activity");self.status.set("현실 활동 저장 완료")
+        row=ttk.Frame(f);row.pack(fill="x",pady=10)
+        self.button(row,"저장",save,True).pack(side="right");self.button(row,"취소",win.destroy).pack(side="right",padx=4)
     def choose_record_image(self,kind,record,refresh):
         path=filedialog.askopenfilename(parent=self,title="기록에 사용할 이미지 선택",
             filetypes=[("이미지","*.png *.jpg *.jpeg *.webp *.bmp"),("모든 파일","*.*")])

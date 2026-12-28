@@ -8,7 +8,7 @@ from datetime import date,timedelta
 from PIL import ImageGrab
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import app
-from omni import core
+from omni import core,life
 
 def main():
     out=Path("ui-preview");out.mkdir(exist_ok=True)
@@ -23,6 +23,11 @@ def main():
             ]
             s.save(day,articles,dict(title="휴대용 디지털 게임기",category="게임기",body="픽셀 표현을 사용한 시험용 전시품 설명입니다.",source="검증용 기록"),growth={"mission":{"title":"오늘의 서재 정리","body":"책상을 정리합니다.","action":"정리 완료"},"idea":{"title":"별자리 기록","body":"기록 도감을 제안합니다.","action":"관련 기록 검토"}})
             s.set("nickname","별빛 탐구자")
+            life.save_profile(s,{"occupation":"데이터 탐험가","interests":"러닝 · 개발 · 독서","personality":"꾸준히 성장하는 사람","values":"매일 조금씩 나아가기","intro":"인생도감의 화면을 검증하는 예시입니다."})
+            for n in range(36):
+                when=(date.fromisoformat(day)-timedelta(days=n*2)).isoformat()
+                life.put_activity(s,when,"운동" if n%2==0 else "공부","러닝" if n%2==0 else "Python 공부",60 if n%2==0 else 30,10 if n%2==0 else 0,"검증용 예시",day)
+
             for r in s.rows("SELECT id FROM knowledge ORDER BY id LIMIT 2"):s.learn(r["id"],day)
             s.advance_growth(day,"mission",0)
             for n,cat in enumerate(core.GIFT_CATEGORIES[:6]):
@@ -48,6 +53,8 @@ def main():
                 print(name,im.size)
             snap("home-night","home")
             snap("home-day","home","낮")
+            snap("profile","profile")
+            snap("activity","activity","낮")
             w.library_selected=s.rows("SELECT id FROM knowledge ORDER BY id LIMIT 1 OFFSET 1")[0][0]
             snap("codex","library")
             snap("collection","collection")

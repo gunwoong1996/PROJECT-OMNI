@@ -5,10 +5,11 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 from .core import Store
+from . import life
 
 SCHEMA=1
 TABLES=("days","knowledge","learned_dates","review_letters","knowledge_sources","gifts","notes","growth")
-SHARED_SETTINGS=("start_day","nav_order","nickname")
+SHARED_SETTINGS=("start_day","nav_order","nickname",life.KEY)
 MAX_BYTES=12*1024*1024
 
 def nickname(value):
@@ -32,7 +33,7 @@ def has_personal_data(data):
     tables=data["tables"]
     return bool(any(tables[k] for k in ("knowledge","notes","growth","learned_dates","review_letters","knowledge_sources")) or
                 any(row.get("title") for row in tables["gifts"]) or
-                any(data["settings"].get(k) for k in ("nickname","nav_order")))
+                any(data["settings"].get(k) for k in ("nickname","nav_order",life.KEY)))
 
 def encoded(data):
     raw=json.dumps(data,ensure_ascii=False,sort_keys=True,separators=(",",":"),allow_nan=False).encode("utf-8")
@@ -53,6 +54,10 @@ def restore(store,data):
     if any(not isinstance(v,str) for v in settings.values()):
         raise ValueError("클라우드 설정 형식이 올바르지 않습니다.")
     if "nickname" in settings:nickname(settings["nickname"])
+    if life.KEY in settings:
+        if not settings[life.KEY]:raise ValueError("인생 기록 저장 형식 오류")
+        life.decode(settings[life.KEY])
+    elif store.get(life.KEY):raise ValueError("인생 기록이 없는 이전 버전의 저장본입니다. 기존 기록을 보존했습니다.")
     db=store.db
     with db:
         for table in reversed(TABLES):db.execute(f"DELETE FROM {table}")

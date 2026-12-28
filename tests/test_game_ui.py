@@ -34,8 +34,16 @@ class GameUiTests(unittest.TestCase):
                 self.assertTrue(w._omni_button_skins)
                 self.assertTrue(w._omni_icons)
                 self.assertTrue(w._omni_card_corners)
-                for _,_,name in app.NAV_ITEMS:
-                    nav_label=next(v for v in w.nav.winfo_children() if isinstance(v,tk.Label) and name in v.cget("text"))
+                from omni import navigation,life
+                self.assertEqual(navigation.mode(w.store),"grouped")
+                self.assertIn("real",w.nav_headers)
+                self.assertNotIn("collection",w.nav_widgets)
+                # Exercise grouped navigation then keep free ordering for legacy drag regression.
+                w.show("collection");w.update()
+                self.assertIn("collection",w.nav_widgets)
+                w.store.set("nav_mode","free");w.show("home");w.update()
+                for key,_,name in app.NAV_ITEMS:
+                    nav_label=w.nav_widgets[key]
                     self.assertTrue(nav_label.winfo_ismapped(),name)
                     self.assertTrue(nav_label.cget("image"),name)
                 self.assertTrue(any(isinstance(v,tk.Canvas) and getattr(v,"_omni_photo",None) for v in descendants(w.content)))
@@ -175,9 +183,8 @@ class GameUiTests(unittest.TestCase):
                 next(v for v in descendants(dialog) if isinstance(v,ttk.Button) and v.cget("text")=="저장").invoke();w.update()
                 self.assertEqual(w.store.rows("SELECT personal FROM gifts WHERE day=?",(w.day,))[0][0],"개인 감상")
                 # Drag encyclopedia to the first menu position.
-                labels=[v for v in w.nav.winfo_children() if isinstance(v,tk.Label)]
-                source=next(v for v in labels if "백과사전" in v.cget("text"))
-                dest=next(v for v in labels if "나의 방" in v.cget("text"))
+                w.nav_canvas.yview_moveto(0);w.update_idletasks()
+                source=w.nav_widgets["library"];dest=w.nav_widgets["home"]
                 source.event_generate("<Button-1>",x=5,y=5,rootx=source.winfo_rootx()+5,rooty=source.winfo_rooty()+5)
                 source.event_generate("<ButtonRelease-1>",x=5,y=5,rootx=dest.winfo_rootx()+5,rooty=dest.winfo_rooty()+5)
                 w.update()
@@ -195,6 +202,38 @@ class GameUiTests(unittest.TestCase):
                 with patch("app.messagebox.askyesno",return_value=True):
                     button("실제 구현 완료 (+10 EXP)").invoke()
                 w.update();self.assertEqual(w.store.growth_stats(),(1,1))
+                # New private profile and activity forms work at minimum supported window size.
+                w.show("profile");w.update()
+                self.assertTrue(any(isinstance(v,tk.Label) and "성장 지표" in v.cget("text") for v in descendants(w.content)))
+                next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="프로필 수정").invoke();w.update()
+                dialog=next(v for v in w.winfo_children() if isinstance(v,tk.Toplevel))
+                entries=[v for v in descendants(dialog) if isinstance(v,ttk.Entry)]
+                entries[0].insert(0,"개발자")
+                save=next(v for v in descendants(dialog) if isinstance(v,ttk.Button) and v.cget("text")=="저장")
+                self.assertTrue(save.winfo_ismapped());save.invoke();w.update()
+                self.assertEqual(life.load(w.store)["profile"]["occupation"],"개발자")
+                w.show("activity");w.update()
+                next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="활동 추가").invoke();w.update()
+                dialog=next(v for v in w.winfo_children() if isinstance(v,tk.Toplevel))
+                entries=[v for v in descendants(dialog) if isinstance(v,ttk.Entry) and not isinstance(v,ttk.Combobox)]
+                entries[1].insert(0,"러닝");entries[2].insert(0,"60");entries[3].insert(0,"10")
+                next(v for v in descendants(dialog) if isinstance(v,ttk.Button) and v.cget("text")=="저장").invoke();w.update()
+                rows=life.load(w.store)["activities"];self.assertEqual(len(rows),1);self.assertEqual(rows[0]["km"],10)
+                tree=next(v for v in descendants(w.content) if isinstance(v,ttk.Treeview));tree.selection_set(rows[0]["id"])
+                next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="수정").invoke();w.update()
+                dialog=next(v for v in w.winfo_children() if isinstance(v,tk.Toplevel))
+                entries=[v for v in descendants(dialog) if isinstance(v,ttk.Entry) and not isinstance(v,ttk.Combobox)]
+                entries[2].delete(0,"end");entries[2].insert(0,"45")
+                next(v for v in descendants(dialog) if isinstance(v,ttk.Button) and v.cget("text")=="저장").invoke();w.update()
+                self.assertEqual(life.load(w.store)["activities"][0]["minutes"],45)
+                tree=next(v for v in descendants(w.content) if isinstance(v,ttk.Treeview));tree.selection_set(rows[0]["id"])
+                with patch("app.messagebox.askyesno",return_value=True):
+                    next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="삭제").invoke()
+                self.assertFalse(life.load(w.store)["activities"])
+                for target in app.FUTURE:
+                    w.show(target);w.update()
+                    self.assertTrue(any(isinstance(v,tk.Label) and "개발 예정" in v.cget("text") for v in descendants(w.content)))
+                self.assertFalse(errors,errors)
                 from datetime import date,timedelta
                 w.day=(date.fromisoformat(w.day)+timedelta(days=7)).isoformat()
                 w.show("review");w.update()
