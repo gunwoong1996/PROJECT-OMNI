@@ -54,7 +54,7 @@ def order(store):
     return list(dict.fromkeys([k for k in raw if isinstance(k,str) and k in BY_KEY]+list(NAV_KEYS))) if isinstance(raw,list) else list(NAV_KEYS)
 
 def destination(page):
-    return page if page in BY_KEY else "world_training" if page=="character" else "home" if page in ("decor","daily_event","event_journal") else PAGE_SPACE.get(page)
+    return page if page in BY_KEY else "world_training" if page=="character" else "home" if page in ("decor","daily_event","event_journal","home_explore") else PAGE_SPACE.get(page)
 
 def page_status(store,today):
     k,g,n,lv,xp=store.stats()
@@ -326,3 +326,158 @@ class VillageScene(Scene):
         # Clicking the nearby path starts a walk; scenery is not passable.
         if village.distance(point,village.NODES[goal])<=33:
             self.held_keys.clear();self.destination=goal;self.walker.go(goal);self.paint()
+
+class InteriorScene(Scene):
+    """Walkable foreground overlay; original background pixels are untouched.
+
+    Background/markers are drawn once per resize or zoom, then translated
+    together by a clamped camera. One bounded Tk timer drives walk and curtain.
+    """
+    KEYS=VillageScene.KEYS
+    def __init__(self,parent,space,callback,phase="밤",font="Malgun Gothic",gender="male",rank=0,
+                 position=None,status=None,remember=None,animated=True,background=None):
+        from . import interior
+        super().__init__(parent,space,callback,phase,font)
+        self.walker=interior.Walker(space.key,position);self.gender=gender;self.rank=rank
+        self.status=status or (lambda value:None);self.remember=remember or (lambda point:None)
+        self.animated=animated;self.background=background;self.zoom=1.
+        self.held_keys=set();self.sprite_photos={};self._sprite_key=None;self._last_caption=None
+        self._job=None;self._closed=False;self._last=time.monotonic();self._entered=self._last
+        self._sprite_item=None;self.configure(takefocus=True)
+        self.bind("<KeyPress>",self.key_press);self.bind("<KeyRelease>",self.key_release)
+        self.bind("<FocusOut>",self.unfocus);self.bind("<Destroy>",self.destroyed,add="+")
+        self._job=self.after(35,self.tick)
+    def get_artwork(self):
+        return self.background if self.background is not None else artwork(self.space.key,self.phase)
+    def view(self):
+        from . import interior
+        return interior.camera((max(1,self.winfo_width()),max(1,self.winfo_height())),self.art_size,
+                               self.zoom,self.walker.position,self.walker.floor.extension)
+    def map_point(self,point):
+        x,y,w,h=self.view_rect;return x+point[0]*w,y+point[1]*h
+    def logical_point(self,x,y):
+        a,b,w,h=self.view_rect;return (x-a)/w,(y-b)/h
+    def draw(self,event=None):
+        self.delete("all");self.hotspots={};self.labels={};self.markers={};self.hover=None
+        self.sprite_photos={};self._sprite_key=None;self.configure(cursor="")
+        try:im=self.get_artwork()
+        except (OSError,ValueError):im=Image.new("RGB",(623,392),"#34323a")
+        self.art_size=im.size;self.view_rect=self.view();x,y,w,h=self.view_rect
+        self.photo=ImageTk.PhotoImage(im.resize((w,h),Image.Resampling.NEAREST),master=self)
+        self.create_image(x,y,image=self.photo,anchor="nw",tags="scenery")
+        # The library and close-up archive need a little additional foreground.
+        # Draw separate floor tiles below the unmodified illustration.
+        extension=self.walker.floor.extension
+        if extension:
+            bottom=y+h*(1+extension)
+            self.create_rectangle(x,y+h,x+w,bottom,fill="#6d4834",outline="",tags="scenery")
+            for r in range(4):
+                top=y+h+h*extension*r/4;end=y+h+h*extension*(r+1)/4
+                self.create_rectangle(x,top,x+w,end,fill=("#80563e","#75503a","#714b36","#64422f")[r],outline="#4d372c",tags="scenery")
+                for col in range(1,10):
+                    xx=x+w*(col+(r%2)*.5)/10
+                    self.create_line(xx,top,xx,end,fill="#50382b",tags="scenery")
+            self.create_line(x,y+h,x+w,y+h,fill="#d1a16c",width=2,tags="scenery")
+        # Floor dots are walk destinations, not buttons; original object
+        # markers and quick links still open their pages directly.
+        for target,point in self.walker.floor.targets.items():
+            px,py=self.map_point(point);r=max(3,round(w*.009))
+            self.create_oval(px-r,py-r*.55,px+r,py+r*.55,outline="#eed49f",width=1,tags="scenery")
+        for a in self.space.actions:
+            px,py=self.map_point((a.x,a.y));self.hotspots[a.page]=(px,py)
+            marker=self.create_oval(px-11,py-11,px+11,py+11,fill="#1b2934",outline="#f0d5a1",width=2,tags="scenery")
+            self.create_polygon(px,py-5,px+5,py,px,py+5,px-5,py,fill="#ffe4ac",outline="",tags="scenery")
+            self.markers[a.page]=marker
+            label=self.create_text(px,py-21,text=a.label,fill="#fff3db",font=(self.font,9,"bold"),tags="scenery")
+            a1,b1,c1,d1=self.bbox(label)
+            bg=self.create_rectangle(a1-4,b1-2,c1+4,d1+2,fill="#202b38",outline="#9d8057",tags="scenery")
+            self.tag_lower(bg,label);self.labels[a.page]=(a1-4,b1-2,c1+4,d1+2)
+        self._ring=self.create_oval(0,0,0,0,outline="#ffe5a5",width=2,state="hidden")
+        self._shadow=self.create_oval(0,0,0,0,fill="#30262a",outline="")
+        self._sprite_item=self.create_image(0,0,anchor="s")
+        self._hint_bg=self.create_rectangle(0,0,0,0,fill="#25313b",outline="#edcf96",state="hidden")
+        self._hint=self.create_text(0,0,text="E",font=(self.font,8,"bold"),fill="#ffdf9f",state="hidden")
+        self._curtain=[self.create_rectangle(0,0,0,0,fill="#151c29",outline="",state="hidden") for _ in range(2)]
+        self.paint()
+    def follow(self):
+        x,y,w,h=self.view_rect;nx,ny,_,_=self.view();dx,dy=nx-x,ny-y
+        if abs(dx)+abs(dy)<.01:return
+        self.move("scenery",dx,dy);self.view_rect=(nx,ny,w,h)
+        self.hotspots={k:(a+dx,b+dy) for k,(a,b) in self.hotspots.items()}
+        self.labels={k:(a+dx,b+dy,c+dx,d+dy) for k,(a,b,c,d) in self.labels.items()}
+    def paint(self):
+        if self._sprite_item is None:return
+        self.follow();px,py=self.map_point(self.walker.position)
+        _,_,w,h=self.view_rect;height=max(28,round(h*.13));width=round(height*.75)
+        frame=1+int(self.walker.walked/.016)%2 if self.walker.moving else 0
+        key=(self.walker.facing,frame,width,height)
+        if key!=self._sprite_key:
+            if key not in self.sprite_photos:
+                image=village.sprite(self.gender,self.rank,key[0],key[1]).resize((width,height),Image.Resampling.NEAREST)
+                self.sprite_photos[key]=ImageTk.PhotoImage(image,master=self)
+            self.itemconfigure(self._sprite_item,image=self.sprite_photos[key]);self._sprite_key=key
+        self.coords(self._shadow,px-width*.32,py-3,px+width*.32,py+2)
+        self.coords(self._sprite_item,px,py)
+        near=self.walker.near
+        if near:
+            hx,hy=px+width*.6+7,py-height*.4
+            self.coords(self._hint_bg,hx-9,hy-8,hx+9,hy+8);self.coords(self._hint,hx,hy)
+            self.itemconfigure(self._hint_bg,state="normal");self.itemconfigure(self._hint,state="normal")
+            label=next(a.label for a in self.space.actions if a.page==near)
+            caption="E · "+label
+        else:
+            self.itemconfigure(self._hint_bg,state="hidden");self.itemconfigure(self._hint,state="hidden")
+            caption="이동 중" if self.walker.moving else "바닥의 작은 원에 접근"
+        if caption!=self._last_caption:self.status(caption);self._last_caption=caption
+        if self.walker.target:
+            xx,yy=self.map_point(self.walker.target);r=max(4,round(w*.01))
+            self.coords(self._ring,xx-r,yy-r*.6,xx+r,yy+r*.6);self.itemconfigure(self._ring,state="normal")
+        else:self.itemconfigure(self._ring,state="hidden")
+        # Short sliding curtain at entry; never captures input or adds a timer.
+        t=(time.monotonic()-self._entered)/.24
+        if self.animated and t<1:
+            cw,ch=self.winfo_width(),self.winfo_height();v=ch*.5*(1-max(0,t))**2
+            self.coords(self._curtain[0],0,0,cw,v);self.coords(self._curtain[1],0,ch-v,cw,ch)
+            for item in self._curtain:self.itemconfigure(item,state="normal")
+        else:
+            for item in self._curtain:self.itemconfigure(item,state="hidden")
+    def set_zoom(self,zoom):
+        self.zoom=max(1.,min(1.8,float(zoom)));self.draw();self.focus_set()
+    def toggle_zoom(self):
+        self.set_zoom(1.5 if self.zoom==1 else 1.8 if self.zoom<1.8 else 1.)
+        return self.zoom
+    def tick(self):
+        if self._closed:return
+        now=time.monotonic();dt=now-self._last;self._last=now
+        dx=sum(self.KEYS[k][0] for k in self.held_keys);dy=sum(self.KEYS[k][1] for k in self.held_keys)
+        if self.walker.step(dt,(dx,dy) if dx or dy else None):self.remember(self.walker.position)
+        self.paint();self._job=self.after(35,self.tick)
+    def key_press(self,event):
+        key=event.keysym.lower()
+        if key in self.KEYS:
+            self.held_keys.add(key);self.walker.cancel();return "break"
+        if key in ("e","return","space"):
+            target=self.walker.near
+            if target:self.callback(target)
+            return "break"
+        if key=="escape":
+            self.held_keys.clear();self.walker.cancel();self.paint();return "break"
+    def key_release(self,event):
+        key=event.keysym.lower()
+        if key in self.KEYS:self.held_keys.discard(key);return "break"
+    def unfocus(self,event=None):
+        self.held_keys.clear();self.walker.cancel()
+    def destroyed(self,event):
+        if event.widget is not self:return
+        self._closed=True;self.held_keys.clear()
+        if self._job is not None:
+            try:self.after_cancel(self._job)
+            except tk.TclError:pass
+        self._job=None
+    def click(self,event):
+        target=self.target_at(event.x,event.y)
+        if target:self.callback(target);return
+        self.focus_set()
+        if not hasattr(self,"view_rect"):return
+        if self.walker.go(self.logical_point(event.x,event.y)):
+            self.held_keys.clear();self.paint()

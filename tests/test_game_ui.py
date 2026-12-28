@@ -159,6 +159,40 @@ class GameUiTests(unittest.TestCase):
                         w.return_to_space();w.update();self.assertEqual(w.page,key)
                     w.return_to_space();w.update();self.assertEqual(w.page,"world_map")
                     self.assertEqual(w.world_scene.walker.near_door,key)
+                # 7.1 indoor exploration, live camera, E, and precise hit testing.
+                from omni import interior
+                w.show("home");w.update()
+                next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="서재 직접 탐험").invoke();w.update()
+                self.assertEqual(w.page,"home_explore")
+                sc=w.world_scene;sc.focus_force();w.update()
+                self.assertIsInstance(sc,world.InteriorScene);self.assertEqual(set(sc.walker.floor.targets),set(sc.hotspots))
+                before=w.store.stats();start=sc.walker.position
+                sc.event_generate("<KeyPress-Left>");w.update();time.sleep(.15);w.update()
+                sc.event_generate("<KeyRelease-Left>");w.update()
+                self.assertLess(sc.walker.position[0],start[0])
+                stopped=sc.walker.position;time.sleep(.12);w.update();self.assertEqual(stopped,sc.walker.position)
+                zoom=next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="카메라 1×")
+                zoom.invoke();w.update();self.assertEqual(sc.zoom,1.5)
+                origin=sc.view_rect;count=len(sc.find_all())
+                sc.walker.position=sc.walker.floor.targets["library"];sc.paint()
+                self.assertNotEqual(sc.view_rect[:2],origin[:2]);self.assertEqual(len(sc.find_all()),count)
+                sc.focus_force();w.update();sc.event_generate("<KeyPress-e>");w.update()
+                self.assertEqual(w.page,"library");self.assertTrue(sc._closed);self.assertIsNone(sc._job)
+                self.assertEqual(w.store.stats(),before)
+                w.show("world_museum");w.update();sc=w.world_scene
+                self.assertIsInstance(sc,world.InteriorScene)
+                goal=sc.walker.floor.targets["collection"];x,y=map(round,sc.map_point(goal))
+                sc.event_generate("<Button-1>",x=x,y=y);w.update()
+                self.assertIsNotNone(sc.walker.target)
+                sc.focus_force();w.update()
+                sc.event_generate("<KeyPress-Escape>");w.update();self.assertIsNone(sc.walker.target)
+                sc.set_zoom(1.5);w.update()
+                # The existing marker remains aligned after camera translation.
+                sc.walker.position=sc.walker.floor.targets["honor"];sc.paint()
+                sc.set_zoom(1);w.update()
+                x,y=map(round,sc.hotspots["honor"]);sc.event_generate("<Button-1>",x=x,y=y);w.update()
+                self.assertEqual(w.page,"honor");self.assertEqual(w.store.stats(),before)
+                self.assertTrue(sc._closed);self.assertIsNone(sc._job)
                 # 7.0 contextual dialogue, dog, and unified adventure board.
                 from omni import adventure
                 w.show("home");w.update()

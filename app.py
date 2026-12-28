@@ -408,6 +408,54 @@ class Omni(tk.Tk,CloudUI):
         self.label(right,f"{state.next_rank[1]} · {state.total}/{state.next_rank[0]}P" if state.next_rank else "최고 성장 단계 도달",10,fg=MUTED).pack(anchor="w")
         rpg_ui.PixelMeter(right,state.rank_percent,PAPER,ACC,SOFT,LINE).pack(fill="x",pady=4)
         self.button(right,"캐릭터 상태",lambda:self.show("character")).pack(fill="x")
+    def interior_scene(self,parent,space,caption,background=None,callback=None):
+        appearance=decor.load(self.store);rank=character.calculate(self.store,self.day).rank
+        positions=getattr(self,"_interior_positions",None)
+        if positions is None:positions={};self._interior_positions=positions
+        scene=world.InteriorScene(parent,space,callback or self.show,self.phase,FONT,
+            gender=appearance["gender"],rank=rank,position=positions.get(space.key),status=caption.set,
+            remember=lambda point:positions.__setitem__(space.key,point),
+            animated=self.store.get("room_animation","1")!="0",background=background)
+        self.world_scene=scene
+        scene.pack(fill="both",expand=True);scene.focus_set()
+        return scene
+    def interior_controls(self,parent,caption,scene_getter):
+        self.label(parent,"WASD / 방향키 · 바닥 클릭 · E 상호작용",9,fg=MUTED).pack(side="left")
+        self.label(parent,textvariable=caption,size=9,bold=True,fg=ACC).pack(side="left",padx=10)
+        def zoom():
+            value=scene_getter().toggle_zoom()
+            button.configure(text=f"카메라 {value:g}×")
+        button=self.button(parent,"카메라 1×",zoom);button.configure(style="Room.TButton");button.pack(side="right")
+    def view_home_explore(self):
+        from omni.art import BASE,room_panel
+        appearance=decor.load(self.store);state=character.calculate(self.store,self.day)
+        head=tk.Frame(self.content,bg=BG);head.pack(fill="x")
+        self.label(head,"나의 서재 · 탐험",23,True).pack(side="left")
+        self.button(head,"서재로 돌아가기",lambda:self.show("home")).pack(side="right")
+        self.button(head,"별빛 마을",lambda:self.show("world_map")).pack(side="right",padx=5)
+        caption=tk.StringVar(value="바닥 탐험")
+        hints=tk.Frame(self.content,bg=BG);hints.pack(fill="x",pady=(4,6))
+        self.interior_controls(hints,caption,lambda:self.world_scene)
+        # The authored seated character, pet, and decor stay part of the artwork.
+        source=BASE/("room_female_atlas.webp" if appearance["gender"]=="female" else "room_atlas.webp")
+        try:
+            with Image.open(source) as atlas:
+                background=room_panel(atlas,self.phase,self.season,decorations=decor.equipped(appearance,state.total)).convert("RGB")
+        except (OSError,ValueError):background=None
+        actions=(world.Action("learn","책상 · 지식",.36,.67),world.Action("library","책장",.16,.37),
+                 world.Action("notes","일기장",.51,.63),world.Action("map","망원경",.76,.42),
+                 world.Action("collection","진열장",.88,.66),world.Action("gift","선물",.79,.83),
+                 world.Action("companion","동행",.67,.88))
+        space=world.Space("home","나의 서재","home",None,actions)
+        def interact(target):
+            if target=="companion":self.open_guide("guide_home")
+            else:self.show(target)
+        bar=tk.Frame(self.content,bg=BG);bar.pack(side="bottom",fill="x",pady=(6,0))
+        for i,a in enumerate(actions):
+            bar.columnconfigure(i,weight=1,uniform="explore_home")
+            b=self.button(bar,a.label,lambda t=a.page:interact(t));b.configure(style="Room.TButton",width=1)
+            b.grid(row=0,column=i,padx=2,sticky="ew")
+        self.interior_scene(self.content,space,caption,background,interact)
     def view_space(self,key):
         space=world.BY_KEY[key];status=world.page_status(self.store,self.day)
         if key=="world_training":
@@ -415,20 +463,21 @@ class Omni(tk.Tk,CloudUI):
             self.label(head,space.title,23,True).pack(side="left")
             self.button(head,"캐릭터 상태",lambda:self.show("character"),True).pack(side="right")
             self.button(head,"길잡이와 대화",lambda:self.open_guide(adventure.SPACE_GUIDE[key])).pack(side="right",padx=5)
-            self.label(self.content,"빛나는 표식을 클릭하거나 아래에서 상호작용할 대상을 선택하세요.",10,fg=MUTED).pack(anchor="w",pady=(3,8))
+
         else:
             head=tk.Frame(self.content,bg=BG);head.pack(fill="x")
             self.label(head,space.title,23,True).pack(side="left")
             self.button(head,adventure.GUIDES[adventure.SPACE_GUIDE[key]].name+"와 대화",lambda:self.open_guide(adventure.SPACE_GUIDE[key])).pack(side="right")
-            self.label(self.content,"빛나는 표식을 클릭하거나 아래에서 상호작용할 대상을 선택하세요.",10,fg=MUTED).pack(anchor="w",pady=(3,8))
+
+        caption=tk.StringVar(value="바닥 탐험");hints=tk.Frame(self.content,bg=BG);hints.pack(fill="x",pady=(3,8))
+        self.interior_controls(hints,caption,lambda:self.world_scene)
         bar=tk.Frame(self.content,bg=BG);bar.pack(side="bottom",fill="x",pady=(7,0))
         for idx,action in enumerate(space.actions):
             bar.columnconfigure(idx,weight=1,uniform="action")
             card=self.card(bar,rounded=True,padx=5,pady=4);card.grid(row=0,column=idx,sticky="nsew",padx=3)
             self.label(card,status[action.page],9,fg=MUTED).pack(anchor="center")
             button=self.button(card,action.label,lambda p=action.page:self.show(p),True);button.configure(width=1);button.pack(fill="x")
-        scene=world.Scene(self.content,space,self.show,self.phase,FONT);scene.pack(fill="both",expand=True)
-        self.world_scene=scene
+        self.interior_scene(self.content,space,caption)
     def recolor(self):
         self.apply_palette();self.styles()
         for w in (self.shell,self.main,self.header,self.content):w.configure(bg=BG)
@@ -452,7 +501,7 @@ class Omni(tk.Tk,CloudUI):
         if day_changed:
             self.store.sync(day);self.store.prepare_review(day)
         if changed:
-            if self.page in ("home","growth","learn","gift","map","review","profile","activity","world_map","character","decor","daily_event","event_journal","adventure","guide") or self.page in world.BY_KEY:
+            if self.page in ("home","growth","learn","gift","map","review","profile","activity","world_map","character","decor","daily_event","event_journal","adventure","guide","home_explore") or self.page in world.BY_KEY:
                 self.show(self.page)
             if day_changed:self.auto()
         self.cloud_tick()
@@ -482,8 +531,9 @@ class Omni(tk.Tk,CloudUI):
         if self.cloud_pending and page!="settings":page="settings"
         previous=getattr(self,"page",None)
         if page=="world_map" and previous in world.BY_KEY:self._village_node=previous
+        elif page=="world_map" and previous=="home_explore":self._village_node="home"
         self.page=page;self.recolor();self._nav_auto_expand=True;self._nav_scroll_to_page=True
-        name=world.BY_KEY[page].title if page in world.BY_KEY and page!="home" else "별빛 마을" if page=="world_map" else "캐릭터 상태" if page=="character" else "서재 꾸미기" if page=="decor" else "오늘의 사건" if page=="daily_event" else "사건 수집록" if page=="event_journal" else "모험 일지" if page=="adventure" else "별빛 마을의 주민" if page=="guide" else next((title for key,_,title in NAV_ITEMS if key==page),"OMNI")
+        name=world.BY_KEY[page].title if page in world.BY_KEY and page!="home" else "별빛 마을" if page=="world_map" else "캐릭터 상태" if page=="character" else "서재 꾸미기" if page=="decor" else "오늘의 사건" if page=="daily_event" else "사건 수집록" if page=="event_journal" else "모험 일지" if page=="adventure" else "별빛 마을의 주민" if page=="guide" else "서재 탐험" if page=="home_explore" else next((title for key,_,title in NAV_ITEMS if key==page),"OMNI")
         self.header_title.configure(text=name)
         dest=world.destination(page)
         if dest and dest!=page:
@@ -556,7 +606,10 @@ class Omni(tk.Tk,CloudUI):
         event_button.pack(side="right",padx=(0,6))
         self.button(heading,"모험 일지",lambda:self.show("adventure")).pack(side="right",padx=(0,5))
         self.button(heading,"동행",lambda:self.open_guide("guide_home")).pack(side="right",padx=(0,5))
-        self.label(self.content,f"{self.season} · {self.phase}의 작은 방 · 매일 새로운 지식 3개가 도착합니다.",10,fg=MUTED).pack(anchor="w",pady=(3,8))
+        subtitle=tk.Frame(self.content,bg=BG);subtitle.pack(fill="x",pady=(3,8))
+        self.label(subtitle,f"{self.season} · {self.phase}의 작은 방 · 매일 새로운 지식 3개가 도착합니다.",10,fg=MUTED).pack(side="left")
+        explore=self.button(subtitle,"서재 직접 탐험",lambda:self.show("home_explore"),True)
+        explore.configure(style="Room.TButton");explore.pack(side="right")
         top=tk.Frame(self.content,bg=BG);top.pack(fill="both",expand=True)
         scene=self.card(top,rounded=True);scene.pack(side="left",fill="both",expand=True,padx=(0,12))
         scene.configure(highlightthickness=1,highlightbackground=LINE)

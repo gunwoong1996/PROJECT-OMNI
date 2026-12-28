@@ -69,6 +69,11 @@ def main():
             snap("character-day","character","낮")
             snap("home-night","home")
             snap("home-day","home","낮")
+            snap("interior-home","home_explore","낮")
+            stamp=core.now().replace(hour=14)
+            with patch("omni.core.now",return_value=stamp):
+                sc=w.world_scene;sc.walker.position=sc.walker.floor.targets["library"];sc.paint();sc.set_zoom(1.5);w.update()
+                x,y=w.winfo_rootx(),w.winfo_rooty();ImageGrab.grab(bbox=(x,y,x+w.winfo_width(),y+w.winfo_height())).save(out/"interior-camera.png")
             snap("event-new","daily_event")
             event=daily_event.for_day(day)
             idx=next(i for i,c in enumerate(event.choices) if c.metric!="learn")
