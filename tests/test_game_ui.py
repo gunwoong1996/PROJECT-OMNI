@@ -389,7 +389,7 @@ class GameUiTests(unittest.TestCase):
                 self.assertEqual(w.store.stats()[:2],(1,0))
                 self.assertIsNotNone(w._reward_box)
                 self.assertTrue(any(isinstance(v,tk.Label) and "+10 EXP"==v.cget("text") for v in descendants(w._reward_box)))
-                w.show("library");w.update()
+                w._library_view="list";w.show("library");w.update()
                 self.assertIsNone(w._reward_box)
                 self.assertTrue(any(isinstance(v,tk.Label) and "지식 0" in v.cget("text") for v in descendants(w.content)))
                 from PIL import Image
@@ -467,7 +467,7 @@ class GameUiTests(unittest.TestCase):
                 save=next(v for v in descendants(dialog) if isinstance(v,ttk.Button) and v.cget("text")=="저장")
                 self.assertTrue(save.winfo_ismapped());save.invoke();w.update()
                 self.assertEqual(life.load(w.store)["profile"]["occupation"],"개발자")
-                w.show("activity");w.update()
+                w._activity_view="list";w.show("activity");w.update()
                 self.assertLessEqual(w.footer.winfo_rooty()+w.footer.winfo_height(),w.winfo_rooty()+w.winfo_height())
                 self.assertGreater(w.footer.winfo_height(),12)
                 next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="활동 추가").invoke();w.update()
@@ -632,5 +632,58 @@ class GameUiTests(unittest.TestCase):
                 self.assertFalse(errors,errors)
             finally:
                 w.dismiss_reward();w.store.close();w.destroy()
+
+    def test_festival_and_card_catalogues(self):
+        from datetime import datetime
+        from omni import festivals,weather,life,life_story,world
+        with tempfile.TemporaryDirectory() as tmp,patch("omni.core.data_dir",return_value=Path(tmp)),patch("omni.chatgpt.load",return_value={}),patch("omni.chatgpt.storage_error",return_value=""),patch("omni.updater.check",return_value=None),patch("omni.weather.fetch",return_value=None):
+            try:w=app.Omni()
+            except tk.TclError as exc:
+                if "display" in str(exc).lower():self.skipTest("GUI display unavailable")
+                raise
+            try:
+                w.geometry("1000x650+0+0");w.update()
+                errors=[];w.report_callback_exception=lambda *a:errors.append(a)
+                stamp=datetime(2026,12,25,14,tzinfo=core.KST)
+                with patch("omni.core.now",return_value=stamp):
+                    w.day=stamp.date().isoformat();w.phase="낮";w.season="겨울";w.store.sync(w.day)
+                    w.weather_current=weather.Weather(-2,71,stamp)
+                    def button(label):
+                        b=next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")==label)
+                        self.assertTrue(b.winfo_ismapped(),label)
+                        self.assertGreaterEqual(b.winfo_height(),b.winfo_reqheight(),label)
+                        self.assertLessEqual(b.winfo_rooty()+b.winfo_height(),w.footer.winfo_rooty(),label)
+                        b.invoke();w.update()
+                    w.show("world_map");w.update();sc=w.world_scene
+                    self.assertEqual(sc.weather_kind,"snow");self.assertEqual(sc.holiday,"christmas")
+                    n=len(sc.find_all());sc.set_weather("rain");w.update();self.assertEqual(len(sc.find_all()),n)
+                    self.assertEqual(sc.weather_kind,"rain")
+                    button("계절 축제")
+                    self.assertEqual(w.page,"festivals")
+                    before=w.store.stats();button("축제 참여")
+                    self.assertEqual(festivals.collected(festivals.load(w.store),"winter"),[w.day])
+                    button("축제 참여");self.assertEqual(festivals.collected(festivals.load(w.store),"christmas"),[w.day])
+                    with patch("app.simpledialog.askstring",return_value="12-25"):button("생일 설정")
+                    button("축제 참여");self.assertEqual(festivals.collected(festivals.load(w.store),"birthday"),[w.day])
+                    self.assertEqual(w.store.stats(),before)
+                    w.return_to_space();w.update();self.assertEqual(w.page,"world_map")
+                    w.show("feature_atlas");w.update();button("대도서관");button("백과사전")
+                    self.assertEqual(w.page,"library")
+                    for title,cat in (("별의 복사 에너지","자연과학"),("철학의 인식론","인문·철학")):
+                        w.store.save(w.day,[dict(title=title,category=cat,subcategory=title,body=title,source="자료")],daily=False)
+                    for r in w.store.rows("SELECT id FROM knowledge"):w.store.learn(r["id"],w.day)
+                    w.show("library");w.update();button("기록 보기")
+                    self.assertTrue(any(isinstance(v,tk.Text) and "source_link" in v.tag_names() for v in descendants(w.content)))
+                    button("도감 보기")
+                    w.show("activity");w.update()
+                    r=life.put_activity(w.store,w.day,"공부","테스트 활동",45,0,"",w.day)
+                    w.show("activity");w.update();button("선택")
+                    button("수정");dialog=next(v for v in w.winfo_children() if isinstance(v,tk.Toplevel));dialog.destroy()
+                    button("목록 보기");self.assertTrue(any(isinstance(v,ttk.Treeview) and v.winfo_ismapped() for v in descendants(w.content)))
+                    life_story.put_goal(w.store,"건강","장기","목표 테스트","설명","",20,w.day)
+                    w.show("journey");w.update();button("기록 보기");button("목록 보기")
+                    self.assertTrue(any(isinstance(v,ttk.Treeview) and v.winfo_ismapped() for v in descendants(w.content)))
+                    self.assertFalse(errors,errors)
+            finally:w.dismiss_reward();w.store.close();w.destroy()
 
 if __name__=="__main__":unittest.main()

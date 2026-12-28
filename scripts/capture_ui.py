@@ -8,7 +8,7 @@ from datetime import date,timedelta
 from PIL import ImageGrab
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import app
-from omni import core,life,life_expansion,life_story,decor,character,daily_event,village,companion,discoveries,room_growth,knowledge_links
+from omni import core,life,life_expansion,life_story,decor,character,daily_event,village,companion,discoveries,room_growth,knowledge_links,festivals,weather
 
 def main():
     out=Path("ui-preview");out.mkdir(exist_ok=True)
@@ -154,6 +154,15 @@ def main():
             w.library_selected=s.rows("SELECT id FROM knowledge ORDER BY id LIMIT 1 OFFSET 1")[0][0]
             snap("codex","library")
             snap("collection","collection")
+            w._library_view="cards";snap("codex-cards","library","낮")
+            w._atlas_zone="world_training";snap("feature-atlas","feature_atlas","낮")
+            festivals.claim(s,day,festivals.SEASONS[w.season])
+            snap("festivals","festivals","낮")
+            w.weather_current=weather.Weather(-2,71,core.now().replace(hour=14))
+            snap("village-snow","world_map","낮")
+            w.weather_current=None
+            snap("activity-cards","activity","낮")
+            snap("journey-cards","journey","낮")
             if w.winfo_screenwidth()>=1280 and w.winfo_screenheight()>=820:
                 snap("home-wide","home","밤",(1280,820))
                 snap("collection-wide","collection","밤",(1280,820))

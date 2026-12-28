@@ -8,7 +8,7 @@ import time
 import math
 import tkinter as tk
 from PIL import Image, ImageTk
-from . import life, life_expansion, life_story, village, adventure, residents, companion, discoveries
+from . import life, life_expansion, life_story, village, adventure, residents, companion, discoveries, village_seasons
 
 ASSETS=Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent.parent))/"assets"
 
@@ -54,6 +54,7 @@ def order(store):
     return list(dict.fromkeys([k for k in raw if isinstance(k,str) and k in BY_KEY]+list(NAV_KEYS))) if isinstance(raw,list) else list(NAV_KEYS)
 
 def destination(page):
+    if page=="festivals":return None
     if page in ("room_gallery","wardrobe"):return "home"
     if page in ("connections","connection_graph"):return "world_observatory"
     return page if page in BY_KEY else "world_training" if page=="character" else "home" if page in ("decor","daily_event","event_journal","home_explore") else PAGE_SPACE.get(page)
@@ -145,9 +146,10 @@ class VillageScene(Scene):
     key bindings, nested event loops, fullscreen capture, or state writes.
     """
     KEYS={"left":(-1,0),"a":(-1,0),"right":(1,0),"d":(1,0),"up":(0,-1),"w":(0,-1),"down":(0,1),"s":(0,1)}
-    def __init__(self,parent,callback,phase="밤",font="Malgun Gothic",gender="male",rank=0,start="home",status=None,remember=None,animated=True,guide=None,accessory=0,discovery_node=None,on_discovery=None,outfit="rank"):
+    def __init__(self,parent,callback,phase="밤",font="Malgun Gothic",gender="male",rank=0,start="home",status=None,remember=None,animated=True,guide=None,accessory=0,discovery_node=None,on_discovery=None,outfit="rank",season="봄",weather_kind="unknown",holiday=""):
         super().__init__(parent,MAP,callback,phase,font)
         self.walker=village.Walker(start);self.gender=gender;self.rank=rank;self.outfit=outfit
+        self.season=season;self.weather_kind=weather_kind;self.holiday=holiday
         self.status=status or (lambda text:None);self.remember=remember or (lambda node:None)
         self.guide=guide;self.accessory=accessory;self.discovery_node=discovery_node;self.on_discovery=on_discovery;self.discovery_box=None;self.dog_photos={};self.npc_boxes={};self.npc_photos=[]
         self.patrols={key:residents.Patrol(key,phase) for key in adventure.FIELD_GUIDES} if guide else {}
@@ -160,7 +162,9 @@ class VillageScene(Scene):
         self.bind("<KeyPress>",self.key_press);self.bind("<KeyRelease>",self.key_release)
         self.bind("<FocusOut>",self.unfocus);self.bind("<Destroy>",self.destroyed,add="+")
         self._job=self.after(35,self.tick)
-    def get_artwork(self):return village.tint(artwork(self.space.key,self.phase),self.phase)
+    def get_artwork(self):return village_seasons.landscape(self.season,self.phase,self.weather_kind,self.holiday)
+    def set_weather(self,kind):
+        if kind!=self.weather_kind:self.weather_kind=kind;self.draw()
     def map_point(self,point):
         x,y,w,h=self.view_rect
         return x+point[0]*w/village.WIDTH,y+point[1]*h/village.HEIGHT
@@ -172,8 +176,9 @@ class VillageScene(Scene):
         self.sprite_photos={};self._sprite_key=None;self.dog_photos={};self.npc_boxes={};self.npc_photos=[]
         # Ambient objects and travel ring are allocated only on resize.
         self._lights=[self.create_oval(0,0,0,0,outline="",fill="#f4db99",state="hidden") for _ in range(5)]
-        self._petals=[self.create_rectangle(0,0,0,0,outline="",fill="#f5c0ce",state="hidden") for _ in range(6)]
+        self._petals=[self.create_rectangle(0,0,0,0,outline="",fill={"봄":"#f5c0ce","여름":"#8ebe93","가을":"#dba65b","겨울":"#d1deee"}[self.season],state="hidden") for _ in range(6)]
         self._ripples=[self.create_line(0,0,0,0,fill="#b3dce8",width=1,state="hidden") for _ in range(3)]
+        self._weather_particles=[self.create_line(0,0,0,0,fill="#a9c5dc",state="hidden") for _ in range(36)]
         self._ring=self.create_oval(0,0,0,0,outline="#f3d390",width=2,state="hidden")
         self._shadow=self.create_oval(0,0,0,0,fill="#2b2730",outline="")
         self._dog_item=self.create_image(0,0,anchor="s")
@@ -230,6 +235,7 @@ class VillageScene(Scene):
         else:
             self.destination=None;self.itemconfigure(self._ring,state="hidden")
         if self.animated:self.ambient(time.monotonic())
+        self.paint_weather(time.monotonic() if self.animated else 0)
     def discovery_near(self):
         return bool(self.discovery_node and village.distance(self.walker.position,village.NODES[self.discovery_node])<=discoveries.REACH)
     def paint_discovery(self):
@@ -308,6 +314,12 @@ class VillageScene(Scene):
     def motion(self,e):
         super().motion(e)
         if not self.hover:self.configure(cursor="hand2" if self.guide_at(e.x,e.y) or self.discovery_at(e.x,e.y) else "")
+    def paint_weather(self,t):
+        particles=village_seasons.particles(self.weather_kind,t)
+        for i,item in enumerate(self._weather_particles):
+            if i>=len(particles):self.itemconfigure(item,state="hidden");continue
+            x,y,xx,yy,color=particles[i];a,b=self.map_point((x,y));c,d=self.map_point((xx,yy))
+            self.coords(item,a,b,c,d);self.itemconfigure(item,fill=color,state="normal",width=2 if self.weather_kind=="snow" else 1)
     def ambient(self,t):
         # Glints, falling petals and river ripples use stable, bounded items.
         for i,(xx,yy) in enumerate(((272,250),(427,221),(211,322),(57,222),(338,243))):

@@ -13,7 +13,7 @@ from omni import core, ai, chatgpt, local_ai, provider, updater, __version__
 from omni.art import room_image, galaxy
 from omni import knowledge_art, collectible_art, weather, knowledge, sources
 from PIL import Image, ImageTk
-from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio, world, character, decor, daily_event, adventure, solar, residents, companion, discoveries, footprints, room_growth, knowledge_links
+from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio, world, character, decor, daily_event, adventure, solar, residents, companion, discoveries, footprints, room_growth, knowledge_links, festivals
 from omni.cloud_ui import CloudUI
 
 FONT="Malgun Gothic"
@@ -141,6 +141,7 @@ class Omni(tk.Tk,CloudUI):
         self.label(self.nav,textvariable=self.cloud_mode_var,size=9,bg=NAV,fg="#C8D1DF",wraplength=184,justify="left").pack(side="bottom",anchor="w",pady=(2,0))
         self.label(self.nav,"끌어서 정렬 · 스크롤",8,bg=NAV,fg="#8E9BAD").pack(side="bottom",anchor="w",pady=3)
         mode.pack(side="bottom",fill="x",pady=(4,3))
+        self.button(self.nav,"전체 기능 도감",lambda:self.show("feature_atlas")).pack(side="bottom",fill="x",pady=(2,3))
         outer=tk.Frame(self.nav,bg=NAV);outer.pack(fill="both",expand=True)
         canvas=tk.Canvas(outer,bg=NAV,bd=0,highlightthickness=0);canvas.pack(side="left",fill="both",expand=True)
         self.nav_canvas=canvas
@@ -247,6 +248,7 @@ class Omni(tk.Tk,CloudUI):
         mode.pack(side="bottom",fill="x",pady=(5,6));mode.configure(takefocus=True)
         mode.bind("<Button-1>",lambda e:legacy());mode.bind("<Return>",lambda e:legacy());self.nav_mode_button=mode
         self.label(self.nav,"공간을 끌어서 순서 변경",8,bg=NAV,fg="#8E9BAD").pack(side="bottom",anchor="w",pady=2)
+        self.button(self.nav,"전체 기능 도감",lambda:self.show("feature_atlas")).pack(side="bottom",fill="x",pady=(2,3))
         outer=tk.Frame(self.nav,bg=NAV);outer.pack(fill="both",expand=True)
         canvas=tk.Canvas(outer,bg=NAV,bd=0,highlightthickness=0);canvas.pack(side="left",fill="both",expand=True)
         self.nav_canvas=canvas
@@ -263,7 +265,7 @@ class Omni(tk.Tk,CloudUI):
             if target and target!=key:
                 self.store.set("world_order",json.dumps(navigation.move(keys,key,target)));self.refresh_nav()
         def item(key,title,icon):
-            selected=active==key or self.page==key
+            selected=active==key or self.page==key or (key=="world_map" and self.page=="festivals")
             bg="#29394F" if selected else NAV;fg="#F2D7A3" if selected else "#CFD9E6"
             w=self.label(self.nav_list,"  "+title,11,selected,bg=bg,fg=fg,image=ui_theme.icon(self,icon,fg,20),compound="left",
                          anchor="w",padx=8,pady=10,cursor="hand2",highlightthickness=1,highlightbackground="#AE905F" if selected else NAV)
@@ -280,16 +282,134 @@ class Omni(tk.Tk,CloudUI):
         canvas.bind("<MouseWheel>",wheel);self.nav_list.bind("<MouseWheel>",wheel)
     def return_to_space(self):
         dest=world.destination(self.page)
-        if self.page in world.BY_KEY:self.show("world_map")
+        if self.page=="festivals":self.show("world_map")
+        elif self.page in world.BY_KEY:self.show("world_map")
         elif dest and dest!=self.page:self.show(dest)
+    def record_cards(self,parent,rows,title,meta,open_record,photo=None,cols=3,lines=2,button="기록 보기",empty="아직 기록이 없어요."):
+        """Bounded, keyboard-operable catalogue; original detailed views stay available."""
+        size=cols*lines;pages=max(1,(len(rows)+size-1)//size);index=[0]
+        nav=tk.Frame(parent,bg=parent.cget("bg"));nav.pack(side="bottom",fill="x",pady=(3,0))
+        grid=tk.Frame(parent,bg=parent.cget("bg"));grid.pack(fill="both",expand=True)
+        count=tk.StringVar();self.label(nav,textvariable=count,size=9,fg=MUTED).pack(side="left")
+        def move(delta):index[0]=max(0,min(pages-1,index[0]+delta));render()
+        nxt=self.button(nav,"다음",lambda:move(1));nxt.pack(side="right")
+        prev=self.button(nav,"이전",lambda:move(-1));prev.pack(side="right",padx=3)
+        def render():
+            for child in grid.winfo_children():child.destroy()
+            for c in range(cols):grid.columnconfigure(c,weight=1,uniform="record_cards")
+            for j in range(lines):grid.rowconfigure(j,weight=1,uniform="record_cards")
+            count.set(f"{len(rows)}개 · {index[0]+1}/{pages} 페이지")
+            for btn,enabled in ((prev,index[0]>0),(nxt,index[0]+1<pages)):btn.state(["!disabled"] if enabled else ["disabled"])
+            if not rows:
+                self.label(grid,empty,11,fg=MUTED,wraplength=250,justify="left").grid(row=0,column=0,columnspan=cols,sticky="nsew",pady=12);return
+            for j,r in enumerate(rows[index[0]*size:(index[0]+1)*size]):
+                card=self.card(grid,rounded=True,padx=7,pady=5);card.grid(row=j//cols,column=j%cols,sticky="nsew",padx=3,pady=3)
+                card.configure(highlightthickness=1,highlightbackground=LINE)
+                action=self.button(card,button,lambda r=r:open_record(r));action.pack(side="bottom",fill="x")
+                action.configure(style="Room.TButton")
+                content=tk.Frame(card,bg=PAPER);content.pack(fill="both",expand=True)
+                if photo:
+                    image=photo(r);icon=tk.Label(content,bg=PAPER,bd=0)
+                    icon._photo=ImageTk.PhotoImage(image,master=icon);icon.configure(image=icon._photo);icon.pack(pady=(1,3))
+                # Keep long titles readable and reserve button space.
+                cap=title(r);cap=cap if len(cap)<=38 else cap[:37]+"…"
+                text=self.label(content,cap,10,True,wraplength=195 if cols>1 else 250,justify="left");text.pack(anchor="w")
+                self.label(content,meta(r),9,fg=MUTED,wraplength=195 if cols>1 else 250,justify="left").pack(anchor="w")
+                for widget in (card,content,*content.winfo_children()):
+                    widget.configure(cursor="hand2");widget.bind("<Button-1>",lambda e,r=r:open_record(r))
+                card.bind("<Enter>",lambda e,c=card:c.configure(highlightbackground=ACC))
+                card.bind("<Leave>",lambda e,c=card:c.configure(highlightbackground=LINE))
+        render()
+
+    def view_festivals(self):
+        data=festivals.load(self.store);active=festivals.periods(self.day,data["birthday"])
+        head=tk.Frame(self.content,bg=BG);head.pack(fill="x")
+        self.label(head,"별빛 마을 · 계절 축제",23,True).pack(side="left")
+        self.button(head,"마을로",lambda:self.show("world_map")).pack(side="right")
+        def change_birthday():
+            value=simpledialog.askstring("생일 설정","월-일 (MM-DD)만 입력하세요. 비우면 생일 이벤트가 꺼집니다.",initialvalue=data["birthday"],parent=self)
+            if value is None:return
+            try:festivals.set_birthday(self.store,value.strip())
+            except ValueError as exc:messagebox.showwarning("생일 설정",str(exc),parent=self);return
+            self.show("festivals")
+        self.button(head,"생일 설정",change_birthday).pack(side="right",padx=4)
+        names=" · ".join(festivals.BY_KEY[k].title for k in active)
+        self.label(self.content,f"{self.season} · 진행 중: {names} · 수집 {sum(bool(festivals.collected(data,f.key)) for f in festivals.ITEMS)}/7종",10,fg=MUTED,wraplength=720,justify="left").pack(anchor="w",pady=(3,6))
+        grid=tk.Frame(self.content,bg=BG);grid.pack(fill="both",expand=True)
+        for c in range(4):grid.columnconfigure(c,weight=1,uniform="festival")
+        for r in range(2):grid.rowconfigure(r,weight=1,uniform="festival")
+        def receive(f):
+            if self.day!=core.now().date().isoformat():self.show("festivals");return
+            if festivals.claim(self.store,self.day,f.key):
+                self.show("festivals");self.status.set(f"축제 기념품 획득 · {f.souvenir} (EXP 변화 없음)")
+        for i,f in enumerate(festivals.ITEMS):
+            dates=festivals.collected(data,f.key);available=f.key in active;done=active.get(f.key) in data["claims"]
+            panel=self.card(grid,rounded=True,padx=5,pady=5);panel.grid(row=i//4,column=i%4,sticky="nsew",padx=3,pady=3)
+            if available:panel.configure(highlightthickness=1,highlightbackground=ACC)
+            icon=tk.Label(panel,bg=PAPER,bd=0);icon._photo=ImageTk.PhotoImage(festivals.sprite(f.key,bool(dates)).resize((44,44),Image.Resampling.NEAREST),master=icon);icon.configure(image=icon._photo)
+            if available:
+                action=self.button(panel,"수령 완료" if done else "축제 참여",lambda f=f:receive(f),not done);action.configure(style="Room.TButton" if done else "Accent.TButton");action.pack(side="bottom",fill="x",pady=(2,0))
+                if done:action.state(["disabled"])
+            else:self.label(panel,"기간 외" if f.key!="birthday" or data["birthday"] else "생일 미설정",9,fg=MUTED).pack(side="bottom")
+            icon.pack(pady=(1,2))
+            self.label(panel,f.title,11,True,fg=ACC if available else INK,wraplength=140).pack()
+            self.label(panel,f.souvenir,9,fg=MUTED,wraplength=140).pack()
+            self.label(panel,f.period if not dates else f"{len(dates)}회 · 최근 {dates[-1]}",9,fg=MUTED,wraplength=140).pack(pady=(2,0))
+        panel=self.card(grid,rounded=True,padx=9,pady=8);panel.grid(row=1,column=3,sticky="nsew",padx=3,pady=3)
+        self.label(panel,"마을의 추억",12,True,fg=ACC).pack(anchor="w")
+        self.label(panel,"계절마다 한 번, 기념일마다 한 해 한 번 참여할 수 있어요. 놓쳐도 불이익은 없습니다.",10,fg=MUTED,wraplength=140,justify="left").pack(anchor="w",pady=5)
+        self.label(self.content,"가상의 계절 기념품 · 현실 업적 및 성장 점수와 별개 · 생일은 월·일만 저장",9,fg=MUTED).pack(anchor="w",pady=(4,0))
+
+    def view_feature_atlas(self):
+        self.heading("전체 기능 도감","공간을 선택하고 원하는 기능으로 바로 이동하세요. 기존 탐험과 메뉴 정렬은 그대로 이용할 수 있습니다.")
+        zones=(
+            ("home","나의 서재",(("오늘의 지식","learn"),("별빛 우편함","gift"),("생각 기록","notes"),("서재 꾸미기","decor"),("전시실","room_gallery"),("의상","wardrobe"),("동행","guide_home"),("모험 일지","adventure"))),
+            ("world_library","대도서관",(("백과사전","library"),("망각 우체통","review"),("지식 연결 실험실","connections"))),
+            ("world_observatory","천문대",(("지식 우주","map"),("나의 연결망","connection_graph"))),
+            ("world_training","훈련장",(("캐릭터 상태","character"),("현실 성장","growth"),("활동 기록","activity"),("인생 스킬트리","skills"),("목표","journey"))),
+            ("world_museum","박물관",(("소장품 전시장","collection"),("명예의 전당","honor"),("계절 한정 도감","festivals"))),
+            ("world_archive","인생 기록관",(("인물도감","profile"),("인생 연대기","timeline"),("나의 철학","philosophy"),("나를 증명하기","proof"))),
+            ("world_map","별빛 마을",(("오늘의 사건","daily_event"),("사건 수집록","event_journal"),("발견 도감","discoveries"),("인생 발자취","footprints"),("계절 축제","festivals"))),
+        )
+        bar=tk.Frame(self.content,bg=BG);bar.pack(fill="x",pady=(0,6))
+        selected=getattr(self,"_atlas_zone","home")
+        slot=tk.Frame(self.content,bg=BG);slot.pack(fill="both",expand=True)
+        def navigate(target):
+            if target=="guide_home":self.open_guide(target)
+            elif target in ("discoveries","footprints"):self._adventure_mode=target;self.show("adventure")
+            else:self.show(target)
+        def choose(key):self._atlas_zone=key;self.show("feature_atlas")
+        for i,(key,name,actions) in enumerate(zones):
+            bar.columnconfigure(i%4,weight=1,uniform="zone")
+            self.button(bar,name,lambda k=key:choose(k),selected==key).grid(row=i//4,column=i%4,sticky="ew",padx=2,pady=2)
+        key,name,actions=next((z for z in zones if z[0]==selected),zones[0])
+        panel=self.card(slot,rounded=True,padx=8,pady=8);panel.pack(side="left",fill="both",expand=True,padx=(0,6))
+        picture=tk.Canvas(panel,bg=PAPER,highlightthickness=0);picture.pack(fill="both",expand=True)
+        def draw(e=None):
+            im=world.artwork(key,self.phase)
+            scale=min(picture.winfo_width()/im.width,picture.winfo_height()/im.height)
+            size=(max(1,round(im.width*scale)),max(1,round(im.height*scale)))
+            picture._photo=ImageTk.PhotoImage(im.resize(size,Image.Resampling.NEAREST),master=picture)
+            picture.delete("all");picture.create_image(picture.winfo_width()/2,picture.winfo_height()/2,image=picture._photo)
+        picture.bind("<Configure>",draw)
+        self.button(panel,name+" 입장",lambda:self.show(key),True).pack(fill="x",pady=(4,0))
+        right=self.card(slot,rounded=True,padx=8,pady=6);right.pack(side="right",fill="y");right.configure(width=320);right.pack_propagate(False)
+        self.label(right,name,13,True,fg=ACC).pack(anchor="w",pady=(0,4))
+        grid=tk.Frame(right,bg=PAPER);grid.pack(fill="both",expand=True)
+        for col in range(2):grid.columnconfigure(col,weight=1,uniform="features")
+        for i,(label,target) in enumerate(actions):
+            button=self.button(grid,label,lambda p=target:navigate(p));button.configure(width=1)
+            button.grid(row=i//2,column=i%2,sticky="ew",padx=2,pady=4)
+
     def view_world_map(self):
         head=tk.Frame(self.content,bg=BG);head.pack(fill="x")
         self.label(head,"별빛 마을",23,True).pack(side="left")
         self.button(head,"오늘의 사건",lambda:self.show("daily_event"),True).pack(side="right")
         self.button(head,"모험 일지",lambda:self.show("adventure")).pack(side="right",padx=5)
         self.button(head,"동행",lambda:self.open_guide("guide_home")).pack(side="right")
+        self.button(head,"계절 축제",lambda:self.show("festivals")).pack(side="right",padx=4)
         hints=tk.Frame(self.content,bg=BG);hints.pack(fill="x",pady=(3,8))
-        self.label(hints,"WASD / 방향키 · E 대화/입장 · F 발견",10,fg=MUTED).pack(side="left")
+        self.label(hints,f"{self.season} · WASD / 방향키 · E 대화/입장 · F 발견",10,fg=MUTED).pack(side="left")
         status=tk.StringVar(value="길을 따라 탐험")
         self.label(hints,textvariable=status,size=10,bold=True,fg=ACC).pack(side="right")
         find,node,clue=discoveries.today(self.day);day=self.day
@@ -314,11 +434,13 @@ class Omni(tk.Tk,CloudUI):
             btn.configure(image=ui_theme.icon(self,space.icon,INK,16),compound="left")
             btn.grid(row=idx//3,column=idx%3,sticky="ew",padx=3,pady=2)
         appearance=decor.load(self.store);state=character.calculate(self.store,self.day);rank=state.rank
+        active=festivals.periods(self.day,festivals.load(self.store)["birthday"])
+        holiday=next((k for k in ("birthday","christmas","newyear") if k in active),"")
         self.world_scene=world.VillageScene(self.content,self.show,self.phase,FONT,
             gender=appearance["gender"],rank=rank,start=getattr(self,"_village_node","home"),status=status.set,
             remember=lambda node:setattr(self,"_village_node",node),animated=self.store.get("room_animation","1")!="0",
             guide=self.open_guide,accessory=adventure.ribbon(sum(daily_event.collection(daily_event.load(self.store))[0].values())),
-            discovery_node=None if found else node,on_discovery=discovered,outfit=room_growth.outfit(appearance,state.total))
+            discovery_node=None if found else node,on_discovery=discovered,outfit=room_growth.outfit(appearance,state.total),season=self.season,weather_kind=festivals.weather_kind(self.weather_current,core.now()),holiday=holiday)
         self.world_scene.pack(fill="both",expand=True);self.world_scene.focus_set()
     def open_guide(self,key):
         if key not in adventure.GUIDES:return
@@ -405,6 +527,7 @@ class Omni(tk.Tk,CloudUI):
         head=tk.Frame(self.content,bg=BG);head.pack(fill="x")
         self.label(head,"모험 일지",23,True).pack(side="left")
         self.button(head,"별빛 마을",lambda:self.show("world_map")).pack(side="right")
+        self.button(head,"계절 도감",lambda:self.show("festivals")).pack(side="right",padx=4)
         tab=tk.Frame(self.content,bg=BG);tab.pack(fill="x",pady=(7,6))
         mode=getattr(self,"_adventure_mode","today")
         def select(value):self._adventure_mode=value;self.show("adventure")
@@ -657,13 +780,15 @@ class Omni(tk.Tk,CloudUI):
         season=weather.season(t.month)
         changed=(day!=self.day or phase!=self.phase or season!=self.season)
         self.season=season
+        if self.page=="world_map" and hasattr(self,"world_scene") and isinstance(self.world_scene,world.VillageScene):
+            self.world_scene.set_weather(festivals.weather_kind(self.weather_current,t))
         self.update_weather_label(t)
         self.request_weather()
         day_changed=day!=self.day; self.day=day;self.phase=phase
         if day_changed:
             self.store.sync(day);self.store.prepare_review(day)
         if changed:
-            if self.page in ("home","growth","learn","gift","map","review","profile","activity","world_map","character","decor","daily_event","event_journal","adventure","guide","home_explore") or self.page in world.BY_KEY:
+            if self.page in ("home","growth","learn","gift","map","review","profile","activity","world_map","character","decor","daily_event","event_journal","adventure","guide","home_explore","festivals","feature_atlas") or self.page in world.BY_KEY:
                 self.show(self.page)
             if day_changed:self.auto()
         self.cloud_tick()
@@ -695,10 +820,12 @@ class Omni(tk.Tk,CloudUI):
         if page=="world_map" and previous in world.BY_KEY:self._village_node=previous
         elif page=="world_map" and previous=="home_explore":self._village_node="home"
         self.page=page;self.recolor();self._nav_auto_expand=True;self._nav_scroll_to_page=True
-        name=world.BY_KEY[page].title if page in world.BY_KEY and page!="home" else "별빛 마을" if page=="world_map" else "캐릭터 상태" if page=="character" else "서재 꾸미기" if page=="decor" else "오늘의 사건" if page=="daily_event" else "사건 수집록" if page=="event_journal" else "모험 일지" if page=="adventure" else "별빛 마을의 주민" if page=="guide" else "서재 탐험" if page=="home_explore" else "서재 전시실" if page=="room_gallery" else "의상 꾸미기" if page=="wardrobe" else "지식 연결 실험실" if page in ("connections","connection_graph") else next((title for key,_,title in NAV_ITEMS if key==page),"OMNI")
+        name=world.BY_KEY[page].title if page in world.BY_KEY and page!="home" else "별빛 마을" if page=="world_map" else "캐릭터 상태" if page=="character" else "서재 꾸미기" if page=="decor" else "오늘의 사건" if page=="daily_event" else "사건 수집록" if page=="event_journal" else "모험 일지" if page=="adventure" else "별빛 마을의 주민" if page=="guide" else "서재 탐험" if page=="home_explore" else "서재 전시실" if page=="room_gallery" else "의상 꾸미기" if page=="wardrobe" else "계절 축제" if page=="festivals" else "전체 기능 도감" if page=="feature_atlas" else "지식 연결 실험실" if page in ("connections","connection_graph") else next((title for key,_,title in NAV_ITEMS if key==page),"OMNI")
         self.header_title.configure(text=name)
         dest=world.destination(page)
-        if dest and dest!=page:
+        if page=="festivals":
+            self.travel_back.configure(text="‹ 별빛 마을",fg=ACC);self.travel_back.pack(side="left",padx=(6,0))
+        elif dest and dest!=page:
             self.travel_back.configure(text="‹ "+world.BY_KEY[dest].title,fg=ACC)
             self.travel_back.pack(side="left",padx=(6,0))
         elif page in world.BY_KEY:
@@ -870,6 +997,9 @@ class Omni(tk.Tk,CloudUI):
         summary=(f"기록 {len(rows)}개 · 직접 기록 {len(raw[kind])}개" if kind=="events" else
                  f"목표 {len(rows)}개 · 완료 {sum(r['progress']==100 for r in rows)}개" if kind=="goals" else f"철학 {len(rows)}개 · 수정 이력 {sum(len(r['history']) for r in rows)}개")
         self.label(top,summary,12,True).pack(side="left")
+        card_mode=getattr(self,"_story_view","cards")=="cards"
+        def change_mode():self._story_view="list" if card_mode else "cards";self.show(page)
+        self.button(top,"목록 보기" if card_mode else "카드 보기",change_mode).pack(side="right",padx=4)
         split=tk.Frame(self.content,bg=BG);split.pack(fill="both",expand=True)
         left=self.card(split,rounded=True,padx=8,pady=8);left.pack(side="left",fill="both",expand=True,padx=(0,8))
         right=self.card(split,rounded=True,padx=12,pady=8);right.pack(side="right",fill="both",expand=True);right.configure(width=340);right.pack_propagate(False)
@@ -933,6 +1063,9 @@ class Omni(tk.Tk,CloudUI):
             choice=tree.selection()
             if choice and choice[0] in by_id:display(by_id[choice[0]])
         tree.bind("<<TreeviewSelect>>",select)
+        if card_mode:
+            holder.pack_forget();card_slot=tk.Frame(left,bg=PAPER);card_slot.pack(fill="both",expand=True)
+            self.record_cards(card_slot,rows,lambda r:r["title"],lambda r:r["category"]+" · "+(f"{r['progress']}%" if kind=="goals" else r["day"]),display,cols=1,lines=3,button="기록 보기",empty="아직 기록이 없어요.")
         if rows:
             key=getattr(self,"_selected_"+kind,None);key=key if key in by_id else rows[0]["key"]
             tree.selection_set(key);tree.see(key);display(by_id[key])
@@ -1417,6 +1550,9 @@ class Omni(tk.Tk,CloudUI):
         entry=ttk.Entry(controls,textvariable=selected,width=11);entry.pack(side="left",padx=3)
         self.button(controls,"조회",lambda:choose_day(selected.get())).pack(side="left")
         cb=ttk.Combobox(controls,textvariable=filter_cat,values=("전체",)+life.CATEGORIES,state="readonly",width=8);cb.pack(side="left",padx=4)
+        card_mode=getattr(self,"_activity_view","cards")=="cards"
+        def change_mode():self._activity_view="list" if card_mode else "cards";self.show("activity")
+        self.button(controls,"목록 보기" if card_mode else "카드 보기",change_mode).pack(side="right",padx=4)
         table=self.card(self.content,padx=5,pady=5);table.pack(fill="both",expand=True)
         actions=tk.Frame(table,bg=PAPER);actions.pack(side="bottom",fill="x",pady=(4,0))
         note=self.label(actions,"기록 선택 후 수정 / 삭제",9,fg=MUTED);note.pack(side="left")
@@ -1425,6 +1561,8 @@ class Omni(tk.Tk,CloudUI):
         for col,label,width in (("day","날짜",104),("cat","분야",65),("title","활동",190),("duration","분",55),("distance","km",55)):
             tree.heading(col,text=label);tree.column(col,width=width,minwidth=45,stretch=col=="title",anchor="w" if col=="title" else "center")
         sb=ttk.Scrollbar(frame,command=tree.yview);sb.pack(side="right",fill="y");tree.configure(yscrollcommand=sb.set);tree.pack(fill="both",expand=True)
+        card_slot=tk.Frame(table,bg=PAPER)
+        if card_mode:frame.pack_forget();card_slot.pack(fill="both",expand=True)
         records={r["id"]:r for r in s["rows"]}
         def edit():
             if tree.selection():self.edit_activity(records[tree.selection()[0]])
@@ -1443,6 +1581,10 @@ class Omni(tk.Tk,CloudUI):
                     tree.insert("","end",iid=r["id"],values=(r["day"],r["category"],r["title"],r["minutes"] or "—",r["km"] or "—"))
             automatic=s["automatic"].get(day,0) if day!="전체" else sum(s["automatic"].values())
             note.configure(text=f"직접 입력 {len(tree.get_children())}개 · 앱 활동 {automatic}회")
+            if card_mode:
+                for child in card_slot.winfo_children():child.destroy()
+                def choose(r):tree.selection_set(r["id"]);note.configure(text="선택 · "+r["title"][:22]);self.status.set(r["title"]+" · "+r["day"])
+                self.record_cards(card_slot,[records[k] for k in tree.get_children()],lambda r:r["title"],lambda r:f"{r['category']} · {r['day']} · {r['minutes']}분"+(f" · {r['km']:g}km" if r["km"] else ""),choose,cols=3,lines=1,button="선택",empty="아직 활동 기록이 없어요.")
             self._activity_day=day;self._activity_category=category;draw_calendar()
         def choose_day(value):
             if value!="전체":
@@ -1530,7 +1672,7 @@ class Omni(tk.Tk,CloudUI):
         milestones=life_expansion.milestone_rows(self.store,self.day)
         top=self.card(self.content,rounded=True,padx=10,pady=8);top.pack(fill="x",pady=(0,8))
         self.button(top,"업적 추가",self.edit_honor,True).pack(side="right")
-        mode=getattr(self,"_honor_mode","records")
+        mode=getattr(self,"_honor_mode","gallery")
         def select(value):self._honor_mode=value;self.show("honor")
         self.button(top,f"성장 배지 {sum(m['achieved'] for m in milestones)}/{len(milestones)}",lambda:select("badges"),mode=="badges").pack(side="left",padx=(0,4))
         self.button(top,f"나의 업적 {len(rows)}개",lambda:select("records"),mode=="records").pack(side="left")
@@ -1865,7 +2007,7 @@ class Omni(tk.Tk,CloudUI):
     def store_related(self,r):
         return knowledge.related(r,self.store.rows("SELECT * FROM knowledge WHERE learned=1 AND deleted=0"),limit=5)
     def open_knowledge(self,item_id):
-        self.library_selected=item_id;self.show("library")
+        self._library_view="list";self.library_selected=item_id;self.show("library")
     def open_sources(self,r):
         win=tk.Toplevel(self);win.title("실시간 참고 자료 · "+r["title"]);win.geometry("730x530");win.configure(bg=BG)
         self.label(win,r["title"],15,True,wraplength=660).pack(anchor="w",padx=15,pady=10)
@@ -1975,6 +2117,8 @@ class Omni(tk.Tk,CloudUI):
         self.button(form,"제목·내용 검색",lambda:render()).pack(side="left",padx=5)
         self.button(form,"초기화",lambda:reset()).pack(side="left")
         self.button(form,"연결 실험실",lambda:self.show("connections")).pack(side="left",padx=5)
+        mode=["list" if selected else getattr(self,"_library_view","cards")]
+        switch=self.button(form,"목록 보기" if mode[0]=="cards" else "도감 보기",lambda:toggle());switch.pack(side="right")
         entry.bind("<Return>",lambda e:render())
         slot=tk.Frame(self.content,bg=BG);slot.pack(fill="both",expand=True)
         def values():
@@ -1992,11 +2136,20 @@ class Omni(tk.Tk,CloudUI):
             filtered=values();q=query.get().strip().casefold()
             if q:filtered=[r for r in filtered if q in (r["title"]+" "+r["body"]+" "+r["personal"]).casefold()]
             for child in slot.winfo_children():child.destroy()
+            if mode[0]=="cards":
+                def open_record(r):
+                    nonlocal target
+                    target=r["id"];mode[0]="list";self._library_view="list";switch.configure(text="도감 보기");render()
+                self.record_cards(slot,filtered,lambda r:r["title"],lambda r:r["category"]+" · "+r["day"],open_record,
+                    photo=lambda r:record_images.load(self.store,"knowledge",r,(128,58)) or knowledge_art.illustration(r["title"],r["category"],subcategory=r["subcategory"])[0].resize((128,58)),cols=3,lines=2,empty="아직 발견한 지식이 없어요.")
+                target=None;return
             prev=self.content;self.content=slot
             try:
                 self.list_detail(filtered,[knowledge.path(r)[1]+" · "+r["title"] for r in filtered],self.knowledge_detail,initial=next((i for i,r in enumerate(filtered) if r["id"]==target),0),media=True,manage="knowledge")
             finally:self.content=prev
             target=None
+        def toggle():
+            mode[0]="list" if mode[0]=="cards" else "cards";self._library_view=mode[0];switch.configure(text="목록 보기" if mode[0]=="cards" else "도감 보기");render()
         def reset():
             cat.set("전체");mid.set("전체");sub.set("전체");query.set("");render()
         for combo in combos:combo.bind("<<ComboboxSelected>>",lambda e:render())
