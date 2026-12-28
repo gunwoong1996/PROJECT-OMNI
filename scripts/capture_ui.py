@@ -54,6 +54,8 @@ def main():
             snap("world-map","world_map")
             for space in ("world_library","world_observatory","world_training","world_museum","world_archive"):
                 snap(space,space)
+            snap("character-night","character")
+            snap("character-day","character","낮")
             snap("home-night","home")
             snap("home-day","home","낮")
             snap("profile","profile")

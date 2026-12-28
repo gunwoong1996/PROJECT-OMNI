@@ -34,8 +34,17 @@ class GameUiTests(unittest.TestCase):
                 self.assertTrue(w._omni_button_skins)
                 self.assertTrue(w._omni_icons)
                 self.assertTrue(w._omni_card_corners)
-                from omni import navigation,life,world
+                from omni import navigation,life,world,character
                 self.assertTrue(world.spatial(w.store))
+                self.assertIn("별빛 마을",w.nav_widgets["world_map"].cget("text"))
+                w.show("world_training");w.update()
+                next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="캐릭터 상태").invoke();w.update()
+                self.assertEqual(w.page,"character")
+                self.assertEqual(len([v for v in descendants(w.content) if getattr(v,"_omni_meter",False)]),7)
+                for spec in character.SPECS:
+                    self.assertTrue(any(isinstance(v,tk.Label) and spec.title==v.cget("text").strip() for v in descendants(w.content)))
+                self.assertTrue(all(v.winfo_ismapped() and v.winfo_rooty()+v.winfo_height()<=w.footer.winfo_rooty() for v in descendants(w.content) if getattr(v,"_omni_meter",False)))
+                w.return_to_space();w.update();self.assertEqual(w.page,"world_training")
                 self.assertEqual(set(w.nav_widgets),set(world.NAV_KEYS)|{"world_map","settings"})
                 world_errors=[];w.report_callback_exception=lambda *args:world_errors.append(args)
                 w.show("world_map");w.update()
@@ -259,6 +268,10 @@ class GameUiTests(unittest.TestCase):
                 entries[1].insert(0,"러닝");entries[2].insert(0,"60");entries[3].insert(0,"10")
                 next(v for v in descendants(dialog) if isinstance(v,ttk.Button) and v.cget("text")=="저장").invoke();w.update()
                 rows=life.load(w.store)["activities"];self.assertEqual(len(rows),1);self.assertEqual(rows[0]["km"],10)
+                self.assertEqual(character.calculate(w.store,w.day).abilities[0].points,10)
+                self.assertIsNotNone(w._reward_box)
+                self.assertTrue(any(isinstance(v,tk.Label) and "체력 +10P" in v.cget("text") for v in descendants(w._reward_box)))
+                w.dismiss_reward()
                 tree=next(v for v in descendants(w.content) if isinstance(v,ttk.Treeview));tree.selection_set(rows[0]["id"])
                 next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="수정").invoke();w.update()
                 dialog=next(v for v in w.winfo_children() if isinstance(v,tk.Toplevel))
@@ -270,6 +283,7 @@ class GameUiTests(unittest.TestCase):
                 with patch("app.messagebox.askyesno",return_value=True):
                     next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="삭제").invoke()
                 self.assertFalse(life.load(w.store)["activities"])
+                self.assertEqual(character.calculate(w.store,w.day).abilities[0].points,0)
                 from omni import life_expansion as ex
                 life.put_activity(w.store,w.day,"운동","러닝",60,10,"",w.day)
                 w.show("skills");w.update()

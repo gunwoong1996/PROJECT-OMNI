@@ -34,7 +34,7 @@ SPACES=(
     Space("world_archive","인생 기록관","timeline",(0,2),(Action("profile","나의 인물도감",.17,.69),Action("timeline","인생 연대기",.49,.40),Action("philosophy","나의 철학",.50,.72),Action("proof","나를 증명하기",.82,.44))),
 )
 BY_KEY={s.key:s for s in SPACES}
-MAP=Space("world_map","세계 지도","map",(1,2),(
+MAP=Space("world_map","별빛 마을","map",(1,2),(
     Action("world_library","대도서관",.24,.18),Action("world_observatory","천문대",.70,.16),
     Action("world_training","훈련장",.19,.38),Action("world_museum","박물관",.80,.37),
     Action("home","나의 서재",.20,.68),Action("world_archive","인생 기록관",.83,.68)))
@@ -52,7 +52,7 @@ def order(store):
     return list(dict.fromkeys([k for k in raw if isinstance(k,str) and k in BY_KEY]+list(NAV_KEYS))) if isinstance(raw,list) else list(NAV_KEYS)
 
 def destination(page):
-    return page if page in BY_KEY else PAGE_SPACE.get(page)
+    return page if page in BY_KEY else "world_training" if page=="character" else PAGE_SPACE.get(page)
 
 def page_status(store,today):
     k,g,n,lv,xp=store.stats()

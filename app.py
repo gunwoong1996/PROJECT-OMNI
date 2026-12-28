@@ -13,7 +13,7 @@ from omni import core, ai, chatgpt, local_ai, provider, updater, __version__
 from omni.art import room_image, galaxy
 from omni import knowledge_art, collectible_art, weather, knowledge, sources
 from PIL import Image, ImageTk
-from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio, world
+from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio, world, character
 from omni.cloud_ui import CloudUI
 
 FONT="Malgun Gothic"
@@ -271,7 +271,7 @@ class Omni(tk.Tk,CloudUI):
             w.bind("<Button-1>",lambda e:drag.update(key=key,y=e.y_root));w.bind("<ButtonRelease-1>",lambda e:release(e,key))
             w.configure(takefocus=True);w.bind("<Return>",lambda e:self.show(key));w.bind("<space>",lambda e:self.show(key))
             w.bind("<Enter>",lambda e:w.configure(bg="#334258"));w.bind("<Leave>",lambda e:w.configure(bg=bg));w.bind("<MouseWheel>",wheel)
-        item("world_map","세계 지도","map")
+        item("world_map","별빛 마을","map")
         for key in keys:
             space=world.BY_KEY[key];item(key,space.title,space.icon)
         item("settings","설정","settings")
@@ -283,7 +283,7 @@ class Omni(tk.Tk,CloudUI):
         if self.page=="home":self.show("world_map")
         elif dest and dest!=self.page:self.show(dest)
     def view_world_map(self):
-        self.heading("OMNI 세계 지도","방문할 건물의 빛나는 표식을 선택해 보세요.")
+        self.heading("별빛 마을","방문할 건물의 빛나는 표식을 선택해 보세요.")
         bar=tk.Frame(self.content,bg=BG);bar.pack(side="bottom",fill="x",pady=(6,0))
         for col in range(3):bar.columnconfigure(col,weight=1,uniform="map")
         for idx,key in enumerate(world.order(self.store)):
@@ -295,7 +295,12 @@ class Omni(tk.Tk,CloudUI):
         self.world_scene.pack(fill="both",expand=True)
     def view_space(self,key):
         space=world.BY_KEY[key];status=world.page_status(self.store,self.day)
-        self.heading(space.title,"빛나는 표식을 클릭하거나 아래에서 상호작용할 대상을 선택하세요.")
+        if key=="world_training":
+            head=tk.Frame(self.content,bg=BG);head.pack(fill="x")
+            self.label(head,space.title,23,True).pack(side="left")
+            self.button(head,"캐릭터 상태",lambda:self.show("character"),True).pack(side="right")
+            self.label(self.content,"빛나는 표식을 클릭하거나 아래에서 상호작용할 대상을 선택하세요.",10,fg=MUTED).pack(anchor="w",pady=(3,8))
+        else:self.heading(space.title,"빛나는 표식을 클릭하거나 아래에서 상호작용할 대상을 선택하세요.")
         bar=tk.Frame(self.content,bg=BG);bar.pack(side="bottom",fill="x",pady=(7,0))
         for idx,action in enumerate(space.actions):
             bar.columnconfigure(idx,weight=1,uniform="action")
@@ -326,7 +331,7 @@ class Omni(tk.Tk,CloudUI):
         if day_changed:
             self.store.sync(day);self.store.prepare_review(day)
         if changed:
-            if self.page in ("home","growth","learn","gift","map","review","profile","activity","world_map") or self.page in world.BY_KEY:
+            if self.page in ("home","growth","learn","gift","map","review","profile","activity","world_map","character") or self.page in world.BY_KEY:
                 self.show(self.page)
             if day_changed:self.auto()
         self.cloud_tick()
@@ -355,14 +360,14 @@ class Omni(tk.Tk,CloudUI):
         self.dismiss_reward()
         if self.cloud_pending and page!="settings":page="settings"
         self.page=page;self.recolor();self._nav_auto_expand=True;self._nav_scroll_to_page=True
-        name=world.BY_KEY[page].title if page in world.BY_KEY and page!="home" else "세계 지도" if page=="world_map" else next((title for key,_,title in NAV_ITEMS if key==page),"OMNI")
+        name=world.BY_KEY[page].title if page in world.BY_KEY and page!="home" else "별빛 마을" if page=="world_map" else "캐릭터 상태" if page=="character" else next((title for key,_,title in NAV_ITEMS if key==page),"OMNI")
         self.header_title.configure(text=name)
         dest=world.destination(page)
         if dest and dest!=page:
             self.travel_back.configure(text="‹ "+world.BY_KEY[dest].title,fg=ACC)
             self.travel_back.pack(side="left",padx=(6,0))
         elif page=="home":
-            self.travel_back.configure(text="세계 지도 ›",fg=ACC);self.travel_back.pack(side="left",padx=(6,0))
+            self.travel_back.configure(text="별빛 마을 ›",fg=ACC);self.travel_back.pack(side="left",padx=(6,0))
         else:self.travel_back.pack_forget()
         self.refresh_nav()
         for child in self.content.winfo_children():child.destroy()
@@ -379,21 +384,27 @@ class Omni(tk.Tk,CloudUI):
             try:box.destroy()
             except tk.TclError:pass
         self._reward_box=None
-    def reward(self,before,title,detail=""):
+    def reward(self,before,title,detail="",ability_before=None):
         after=self.store.stats();delta,level_up=rpg_ui.reward_delta(before,after)
-        if not delta:return
+        ability_after=character.calculate(self.store,self.day) if ability_before is not None else None
+        gains=character.gains(ability_before,ability_after)
+        rank_up=bool(ability_after and ability_after.rank>ability_before.rank)
+        if not delta and not gains:return
+        gain_text=" · ".join(f"{name} +{points}P" for name,points in gains)
+        if rank_up:gain_text=ability_after.title+" 해금 · "+gain_text
+        if gains:detail=(detail+" · " if detail else "")+gain_text
         self.dismiss_reward()
         # Nonmodal notification: no focus grab, no fake reward, never obscures action bar.
         box=tk.Frame(self.main,bg="#202637",highlightbackground="#D4B483",highlightthickness=2,padx=4,pady=4)
         self._reward_box=box
-        box.place(relx=1,rely=1,x=-18,y=-36,anchor="se",width=310,height=92)
+        box.place(relx=1,rely=1,x=-18,y=-36,anchor="se",width=340 if gains else 310,height=112 if gains else 92)
         art=tk.Canvas(box,width=84,height=78,bg="#202637",highlightthickness=0);art.pack(side="left",fill="y")
         image=ImageTk.PhotoImage(rpg_ui.emblem(1),master=art);art._photo=image
         art.create_image(42,35,image=image)
         copy=tk.Frame(box,bg="#202637");copy.pack(side="left",fill="both",expand=True,padx=(3,2))
-        caption=f"LEVEL UP · Lv. {after[3]:02}" if level_up else title
+        caption=f"LEVEL UP · Lv. {after[3]:02}" if level_up else "새로운 성장 단계" if rank_up else title
         self.label(copy,caption,11,True,bg="#202637",fg="#F5D6A1",wraplength=200,justify="left").pack(anchor="w")
-        self.label(copy,f"+{delta} EXP",19,True,bg="#202637",fg="#FFE9B8",family=DISPLAY_FONT).pack(anchor="w")
+        self.label(copy,f"+{delta} EXP" if delta else f"+{sum(p for _,p in gains)} P",19,True,bg="#202637",fg="#FFE9B8",family=DISPLAY_FONT).pack(anchor="w")
         if detail:self.label(copy,detail,9,bg="#202637",fg="#C8D1DF",wraplength=192,justify="left").pack(anchor="w")
         for widget in (box,art,copy,*copy.winfo_children()):
             widget.bind("<Button-1>",lambda e:self.dismiss_reward());widget.configure(cursor="hand2")
@@ -431,13 +442,20 @@ class Omni(tk.Tk,CloudUI):
         right=self.card(top,rounded=True,padx=10,pady=6);right.pack(side="right",fill="y",before=scene);right.configure(width=242);right.pack_propagate(False)
         profile=tk.Frame(right,bg=PAPER);profile.pack(fill="x")
         crest=tk.Label(profile,bg=PAPER,bd=0)
-        crest._photo=ImageTk.PhotoImage(rpg_ui.emblem(1),master=crest);crest.configure(image=crest._photo)
+        current=character.calculate(self.store,self.day)
+        crest._photo=self.character_portrait(current.rank,48,crest);crest.configure(image=crest._photo)
         crest.pack(side="left",padx=(0,9))
         identity=tk.Frame(profile,bg=PAPER);identity.pack(side="left",fill="x",expand=True)
         self.label(identity,self.store.get("nickname","초보 탐구자"),11,True,wraplength=150,justify="left").pack(anchor="w")
         self.label(identity,f"Lv. {lv:02}",21,True,fg=ACC,family=DISPLAY_FONT).pack(anchor="w")
-        for w in (profile,crest,identity,*identity.winfo_children()):
+        for w in (profile,identity,*identity.winfo_children()):
             w.configure(cursor="hand2");w.bind("<Button-1>",lambda e:self.show("profile"))
+        crest.configure(cursor="hand2",takefocus=True);crest.bind("<Button-1>",lambda e:self.show("character"));crest.bind("<Return>",lambda e:self.show("character"))
+        ability_row=tk.Frame(right,bg=PAPER);ability_row.pack(fill="x",pady=(1,0))
+        status=self.label(ability_row,f"{current.title} · {current.total:,}P",9,fg=ACC);status.pack(side="left")
+        shortcut=self.label(ability_row,"능력치 ›",9,True,fg=ACC,cursor="hand2");shortcut.pack(side="right")
+        for w in (status,shortcut):
+            w.configure(cursor="hand2",takefocus=True);w.bind("<Button-1>",lambda e:self.show("character"));w.bind("<Return>",lambda e:self.show("character"))
         exp=tk.Frame(right,bg=PAPER);exp.pack(fill="x",pady=(2,0))
         self.label(exp,"EXP",9,True,fg=MUTED,family=DISPLAY_FONT).pack(side="left")
         self.label(exp,f"{xp} / 100",9,True,fg=ACC,family=DISPLAY_FONT).pack(side="right")
@@ -538,7 +556,9 @@ class Omni(tk.Tk,CloudUI):
                 if r["progress"]<100:
                     def complete():
                         if messagebox.askyesno("목표 달성","이 목표를 실제로 완료했나요?",parent=self):
+                            before=self.store.stats();ability_before=character.calculate(self.store,self.day)
                             life_story.put_goal(self.store,r["category"],r["horizon"],r["title"],r["body"],r["due"],100,self.day,r["id"]);self.show(page)
+                            self.reward(before,"목표 달성",ability_before=ability_before)
                     self.button(right,"목표 완료",complete,True).pack(fill="x",pady=(0,4))
             detail=tk.Frame(right,bg=PAPER);detail.pack(fill="both",expand=True)
             t=tk.Text(detail,width=1,height=1,wrap="word",bg=PAPER,fg=INK,font=(FONT,10),bd=0,padx=4,pady=4)
@@ -577,13 +597,15 @@ class Omni(tk.Tk,CloudUI):
         if kind=="philosophies":ttk.Label(f,text="수정하면 이전 생각이 변화 기록에 남습니다.",wraplength=430).pack(anchor="w",pady=6)
         def save():
             d={k:v.get() for k,v in values.items()};copy=body.get("1.0","end-1c")
+            before=self.store.stats();ability_before=character.calculate(self.store,self.day)
             try:
                 if kind=="events":item=life_story.put_event(self.store,d["day"],d["category"],d["title"],copy,self.day,r.get("id"))
                 elif kind=="philosophies":item=life_story.put_philosophy(self.store,d["category"],d["title"],copy,self.day,r.get("id"))
                 else:item=life_story.put_goal(self.store,d["category"],d["horizon"],d["title"],copy,d["due"],d["progress"],self.day,r.get("id"))
             except (ValueError,sqlite3.Error) as exc:messagebox.showwarning("인생 기록",str(exc),parent=win);return
             setattr(self,"_selected_"+kind,("event:" if kind=="events" else "")+item["id"])
-            win.destroy();self.show(page);self.status.set("인생 기록 저장 완료")
+            win.destroy();self.show(page);self.status.set("인생 기록 저장 완료 · 능력치 갱신")
+            self.reward(before,"인생 기록 성장",ability_before=ability_before)
         self.button(actions,"저장",save,True).pack(side="right");self.button(actions,"취소",win.destroy).pack(side="right",padx=4)
     def view_proof(self):
         self.heading("나를 증명하기","공개할 기록만 직접 선택 · 기본 비공개 · 오프라인 HTML 포트폴리오")
@@ -624,6 +646,53 @@ class Omni(tk.Tk,CloudUI):
             t.configure(state="normal");t.delete("1.0","end")
             t.insert("end",portfolio.preview(chosen,mode.get()) if chosen else "선택한 항목이 없습니다.\n\n왼쪽에서 공유할 기록을 하나씩 선택하세요.");t.configure(state="disabled")
         box.bind("<<ListboxSelect>>",refresh);cb.bind("<<ComboboxSelected>>",refresh);refresh()
+    def character_portrait(self,rank,size,master):
+        try:im=character.portrait(rank).resize((size,size),Image.Resampling.NEAREST)
+        except (OSError,ValueError):im=rpg_ui.emblem(2).resize((size,size),Image.Resampling.NEAREST)
+        return ImageTk.PhotoImage(im,master=master)
+    def view_character(self):
+        state=character.calculate(self.store,self.day)
+        title=tk.Frame(self.content,bg=BG);title.pack(fill="x")
+        self.label(title,"캐릭터 상태",23,True).pack(side="left")
+        self.button(title,"나의 인물도감",lambda:self.show("profile")).pack(side="right")
+        self.label(self.content,"실제 기록에서 성장하는 나의 아바타 · 기존 OMNI 레벨과 별개",10,fg=MUTED).pack(anchor="w",pady=(3,8))
+        split=tk.Frame(self.content,bg=BG);split.pack(fill="both",expand=True)
+        left=self.card(split,rounded=True,padx=9,pady=8);left.pack(side="left",fill="y",padx=(0,8));left.configure(width=242);left.pack_propagate(False)
+        bottom=tk.Frame(left,bg=PAPER);bottom.pack(side="bottom",fill="x")
+        self.label(bottom,self.store.get("nickname","초보 탐구자"),13,True,wraplength=220).pack()
+        self.label(bottom,state.title,15,True,fg=ACC).pack(pady=(1,0))
+        self.label(bottom,f"누적 성장 {state.total:,} P",11,True).pack(pady=(3,0))
+        rpg_ui.PixelMeter(bottom,state.rank_percent,PAPER,ACC,SOFT,ui_theme.mix(ACC,"#ffffff",.35)).pack(fill="x",pady=(2,0))
+        next_rank=state.next_rank
+        self.label(bottom,f"다음: {next_rank[1]} · {next_rank[0]-state.total:,}P 남음" if next_rank else "최고 성장 단계",9,fg=MUTED,wraplength=220).pack(pady=(2,2))
+        self.button(bottom,"현실 활동 기록",lambda:self.show("activity"),True).pack(fill="x",pady=(3,0))
+        portrait=tk.Canvas(left,bg=PAPER,highlightthickness=0,bd=0,height=90);portrait.pack(fill="both",expand=True,pady=(0,5))
+        def draw(e):
+            size=max(1,min(e.width,e.height))
+            portrait._photo=self.character_portrait(state.rank,size,portrait)
+            portrait.delete("all");portrait.create_image(e.width/2,e.height/2,image=portrait._photo)
+        portrait.bind("<Configure>",draw)
+        right=tk.Frame(split,bg=BG);right.pack(side="left",fill="both",expand=True)
+        self.label(right,"성장 능력치",13,True).pack(anchor="w")
+        self.label(right,"30P마다 능력치 Lv. +1 · 카드를 선택하면 관련 기록 열기",9,fg=MUTED).pack(anchor="w",pady=(1,5))
+        foot=self.label(right,"자기 기록 기반의 게임 지표 · 수정·삭제 시 다시 계산 · 실제 능력 인증 아님",9,fg=MUTED,wraplength=445,justify="left")
+        foot.pack(side="bottom",anchor="w",pady=(5,0))
+        grid=tk.Frame(right,bg=BG);grid.pack(fill="both",expand=True)
+        for col in range(2):grid.columnconfigure(col,weight=1,uniform="ability")
+        for row in range(3):grid.rowconfigure(row,weight=1,uniform="ability")
+        for i,ability in enumerate(state.abilities):
+            spec=character.BY_KEY[ability.key];color=spec.color if self.phase=="밤" else ACC
+            card=self.card(grid,rounded=True,padx=9,pady=5);card.grid(row=i//2,column=i%2,sticky="nsew",padx=3,pady=3)
+            top=tk.Frame(card,bg=PAPER);top.pack(fill="x")
+            self.label(top," "+spec.title,11,True,fg=color,image=ui_theme.icon(self,spec.icon,color,17),compound="left").pack(side="left")
+            self.label(top,f"Lv. {ability.level:02}",12,True,fg=color,family=DISPLAY_FONT).pack(side="right")
+            self.label(card,f"{ability.points:,}P  ·  {ability.progress}/{character.STEP}P",9,True,fg=INK).pack(anchor="w")
+            meter=rpg_ui.PixelMeter(card,100*ability.progress/character.STEP,PAPER,color,SOFT,ui_theme.mix(color,"#ffffff",.30));meter.pack(fill="x",pady=(1,1))
+            self.label(card,spec.rule,8,fg=MUTED,wraplength=205,justify="left").pack(anchor="w")
+            def bind_card(w,target=spec.target):
+                w.configure(cursor="hand2");w.bind("<Button-1>",lambda e:self.show(target))
+                for child in w.winfo_children():bind_card(child,target)
+            bind_card(card);card.configure(takefocus=True);card.bind("<Return>",lambda e,p=spec.target:self.show(p))
     def view_profile(self):
         self.heading("나의 인물도감","나를 소개하는 기록 · 실제 활동에 따라 성장하는 개인 프로필")
         state=life.load(self.store)["profile"];k,g,n,lv,xp=self.store.stats()
@@ -634,6 +703,11 @@ class Omni(tk.Tk,CloudUI):
         buttons=tk.Frame(hero,bg=PAPER);buttons.pack(side="right")
         self.button(buttons,"프로필 수정",self.edit_life_profile,True).pack(fill="x",pady=2)
         self.button(buttons,"닉네임 수정",self.edit_nickname).pack(fill="x",pady=2)
+        crest.configure(cursor="hand2",takefocus=True)
+        crest.bind("<Button-1>",lambda e:self.show("character"));crest.bind("<Return>",lambda e:self.show("character"))
+        link=self.label(hero,"캐릭터 상태 ›",9,True,fg=ACC,cursor="hand2")
+        link.bind("<Button-1>",lambda e:self.show("character"));link.bind("<Return>",lambda e:self.show("character"));link.configure(takefocus=True)
+        link.pack(side="right",padx=8)
         identity=tk.Frame(hero,bg=PAPER);identity.pack(side="left",fill="x",expand=True)
         self.label(identity,self.store.get("nickname","초보 탐구자"),17,True,fg=INK,wraplength=330,justify="left").pack(anchor="w")
         self.label(identity,f"Lv. {lv:02}  ·  EXP {xp}/100",12,True,fg=ACC,family=DISPLAY_FONT).pack(anchor="w")
@@ -930,10 +1004,12 @@ class Omni(tk.Tk,CloudUI):
         ttk.Label(f,text="메모 (선택, 500자)").pack(anchor="w",pady=(5,1))
         note=tk.Text(f,height=3,wrap="word",font=(FONT,10),bg=PAPER,fg=INK);note.insert("1.0",record.get("note",""));note.pack(fill="x")
         def save():
+            before=self.store.stats();ability_before=character.calculate(self.store,self.day)
             try:r=life.put_activity(self.store,**{k:v.get() for k,v in data.items()},note=note.get("1.0","end-1c"),today=self.day,ident=record.get("id"))
             except (ValueError,sqlite3.Error) as exc:messagebox.showwarning("활동 기록",str(exc),parent=win);return
             self._activity_day=r["day"];self._activity_category="전체"
-            win.destroy();self.show("activity");self.status.set("현실 활동 저장 완료")
+            win.destroy();self.show("activity");self.status.set("현실 활동 저장 완료 · 능력치 갱신")
+            self.reward(before,"현실의 노력 · 캐릭터 성장",ability_before=ability_before)
         self.button(row,"저장",save,True).pack(side="right");self.button(row,"취소",win.destroy).pack(side="right",padx=4)
     def choose_record_image(self,kind,record,refresh):
         path=filedialog.askopenfilename(parent=self,title="기록에 사용할 이미지 선택",
@@ -1101,11 +1177,11 @@ class Omni(tk.Tk,CloudUI):
     def advance_growth(self,r):
         if r["kind"]=="idea" and r["progress"]==1:
             if not messagebox.askyesno("구현 완료 확인","이 기능을 실제로 구현했나요? 아이디어 채택만으로는 구현되지 않습니다."):return
-        before=self.store.stats()
+        before=self.store.stats();ability_before=character.calculate(self.store,self.day)
         if self.store.advance_growth(r["day"],r["kind"],r["progress"]):
             self.status.set("OMNI 발전 아이디어 채택 · 구현 대기" if r["kind"]=="idea" and r["progress"]==0 else "두 세계의 성장 기록 완료 · +10 EXP")
         self.show("growth")
-        self.reward(before,"성장 퀘스트 완료")
+        self.reward(before,"성장 퀘스트 완료",ability_before=ability_before)
 
     def text_link(self,text,label,tag,action):
         text.insert("end",label,tag)
@@ -1175,9 +1251,9 @@ class Omni(tk.Tk,CloudUI):
         self.label(win,r["title"],16,True,wraplength=650).pack(anchor="w",padx=16,pady=10)
         bar=tk.Frame(win,bg=BG);bar.pack(side="bottom",fill="x",padx=16,pady=10)
         def answer(result):
-            before=self.store.stats()
+            before=self.store.stats();ability_before=character.calculate(self.store,self.day)
             if self.store.answer_review(r["letter_day"],result,self.day):self.status.set("복습 완료 · +5 EXP")
-            win.destroy();self.show("review");self.reward(before,"복습 완료")
+            win.destroy();self.show("review");self.reward(before,"복습 완료",ability_before=ability_before)
         if not r["result"]:
             self.button(bar,"기억했어요 (+5 EXP)",lambda:answer("remembered"),True).pack(side="left",padx=4)
             self.button(bar,"다시 복습할래요 (+5 EXP)",lambda:answer("again")).pack(side="left",padx=4)
@@ -1206,9 +1282,9 @@ class Omni(tk.Tk,CloudUI):
                          action_state=lambda r:("학습 완료됨",False) if r["learned"] else ("학습 완료 (+10 EXP)",True),
                          initial=initial,media=True)
     def learn(self,r):
-        before=self.store.stats()
+        before=self.store.stats();ability_before=character.calculate(self.store,self.day)
         self.store.learn(r["id"],self.day);self.status.set("백과사전 등록 완료 · 지식 우주에 새로운 별이 밝혀졌습니다.");self.show(self.page)
-        self.reward(before,"새로운 지식 발견",r["title"][:23])
+        self.reward(before,"새로운 지식 발견",r["title"][:23],ability_before=ability_before)
     def view_library(self):
         rows=self.store.rows("SELECT * FROM knowledge WHERE learned=1 AND deleted=0 ORDER BY category,subcategory,title")
         self.heading("백과사전",f"발견한 지식 {len(rows)}개 · 탐험 분야 {len({r['category'] for r in rows})}/{len(core.CATEGORIES)} · 대분류 → 중분류 → 소분류")
@@ -1413,7 +1489,7 @@ class Omni(tk.Tk,CloudUI):
         t=tk.Text(self.content,height=5,wrap="word",bg=PAPER,fg=INK,font=(FONT,11),padx=10,pady=8,bd=0);t.pack(fill="x")
         def save():
             try:
-                before=self.store.stats();self.store.note(t.get("1.0","end"));self.show("notes");self.reward(before,"생각 기록 완료")
+                before=self.store.stats();ability_before=character.calculate(self.store,self.day);self.store.note(t.get("1.0","end"));self.show("notes");self.reward(before,"생각 기록 완료",ability_before=ability_before)
             except ValueError as e:messagebox.showwarning("기록",str(e))
         self.button(self.content,"메모 저장 (+5 EXP)",save,True).pack(anchor="e",pady=8)
         rows=self.store.rows("SELECT * FROM notes WHERE deleted=0 ORDER BY id DESC")
