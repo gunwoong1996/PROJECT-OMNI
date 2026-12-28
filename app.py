@@ -13,7 +13,7 @@ from omni import core, ai, chatgpt, local_ai, provider, updater, __version__
 from omni.art import room_image, galaxy
 from omni import knowledge_art, collectible_art, weather, knowledge, sources
 from PIL import Image, ImageTk
-from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio, world, character, decor, daily_event, adventure, solar, residents, companion, discoveries
+from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio, world, character, decor, daily_event, adventure, solar, residents, companion, discoveries, footprints
 from omni.cloud_ui import CloudUI
 
 FONT="Malgun Gothic"
@@ -411,7 +411,10 @@ class Omni(tk.Tk,CloudUI):
         self.button(tab,"오늘의 여정",lambda:select("today"),mode=="today").pack(side="left",padx=(0,5))
         self.button(tab,"성장 수집록",lambda:select("rewards"),mode=="rewards").pack(side="left")
         self.button(tab,"발견 도감",lambda:select("discoveries"),mode=="discoveries").pack(side="left",padx=5)
+        self.button(tab,"인생 발자취",lambda:select("footprints"),mode=="footprints").pack(side="left")
         self.label(tab,f"{state.title}  ·  {state.total:,}P",11,True,fg=ACC).pack(side="right")
+        if mode=="footprints":
+            self.view_footprints();return
         if mode=="discoveries":
             profile=discoveries.load(self.store);collected=discoveries.collection(profile)
             item,node,clue=discoveries.today(self.day);found=self.day in profile["days"]
@@ -453,12 +456,13 @@ class Omni(tk.Tk,CloudUI):
             self.label(self.content,"기념 문장은 현재 기록에서 자동 계산됩니다. 기록 수정·삭제에 따라 변경될 수 있어요.",9,fg=MUTED).pack(anchor="w",pady=(4,0))
             return
         stats=self.card(self.content,rounded=True,padx=10,pady=8);stats.pack(fill="x",pady=(0,8))
-        for i,(title,val) in enumerate((("기록한 날짜",f"{summary['days']}일"),("이어온 기록",f"{summary['streak']}일"),("오늘 퀘스트",f"{sum(q.complete for q in data['quests'])}/4"))):
+        elapsed=footprints.clock(self.store,self.day)
+        for i,(title,val) in enumerate((("제2의 인생",f"{elapsed.day:,}일차" if elapsed.day is not None else "미확인"),("기록한 날짜",f"{summary['days']}일"),("이어온 기록",f"{summary['streak']}일"),("오늘 퀘스트",f"{sum(q.complete for q in data['quests'])}/4"))):
             stats.columnconfigure(i,weight=1,uniform="stats")
             pane=tk.Frame(stats,bg=PAPER);pane.grid(row=0,column=i,sticky="ew",padx=6)
             self.label(pane,title,10,fg=MUTED).pack(anchor="w")
             self.label(pane,val,20,True,fg=ACC,family=DISPLAY_FONT).pack(anchor="w")
-        line=tk.Frame(stats,bg=PAPER);line.grid(row=1,column=0,columnspan=3,sticky="ew",pady=(5,0))
+        line=tk.Frame(stats,bg=PAPER);line.grid(row=1,column=0,columnspan=4,sticky="ew",pady=(5,0))
         for i,(day,n) in enumerate(data["week"]):
             line.columnconfigure(i,weight=1,uniform="week")
             cell=tk.Frame(line,bg=SOFT,highlightthickness=1,highlightbackground=ACC if n else LINE,pady=3)
@@ -484,6 +488,88 @@ class Omni(tk.Tk,CloudUI):
         self.label(right,f"{state.next_rank[1]} · {state.total}/{state.next_rank[0]}P" if state.next_rank else "최고 성장 단계 도달",10,fg=MUTED).pack(anchor="w")
         rpg_ui.PixelMeter(right,state.rank_percent,PAPER,ACC,SOFT,LINE).pack(fill="x",pady=4)
         self.button(right,"캐릭터 상태",lambda:self.show("character")).pack(fill="x")
+    def view_footprints(self):
+        from datetime import date
+        elapsed=footprints.clock(self.store,self.day);today=elapsed.today
+        records=footprints.index(self.store,self.day)
+        earliest=min([today]+([elapsed.start] if elapsed.start and elapsed.start<=today else [])+list(records))
+        saved=getattr(self,"_footprint_selected",None)
+        selected=saved if isinstance(saved,date) and earliest<=saved<=today else today
+        self._footprint_selected=selected
+        hero=self.card(self.content,rounded=True,padx=12,pady=6);hero.pack(fill="x",pady=(0,6))
+        self.label(hero,elapsed.label,18,True,fg=ACC).pack(side="left",padx=(0,14))
+        summary=tk.Frame(hero,bg=PAPER);summary.pack(side="right")
+        self.label(summary,"시작일 "+(elapsed.start.isoformat() if elapsed.start else "미확인"),10,fg=MUTED).pack(anchor="e")
+        if elapsed.day is not None:
+            count=sum(1 for d,r in records.items() if elapsed.start<=d<=today and footprints.totals(r)[0])
+            self.label(summary,f"기록 {count:,}일 · 다음 기념일 {elapsed.next_milestone:,}일차 (D-{elapsed.next_milestone-elapsed.day})",10,True,fg=ACC).pack(anchor="e")
+        body=tk.Frame(self.content,bg=BG);body.pack(fill="both",expand=True)
+        left=self.card(body,rounded=True,padx=8,pady=6);left.pack(side="left",fill="both",expand=True,padx=(0,6))
+        right=self.card(body,rounded=True,padx=10,pady=6);right.pack(side="right",fill="both",expand=False)
+        right.configure(width=247);right.pack_propagate(False)
+        head=tk.Frame(left,bg=PAPER);head.pack(fill="x")
+        calendar_grid=tk.Frame(left,bg=PAPER);calendar_grid.pack(fill="both",expand=True,pady=(4,0))
+        self.label(left,"✦ 기록  ·  ◇ 마을 활동  ·  테두리: 선택 날짜",9,fg=MUTED).pack(anchor="w",pady=(3,0))
+        def render_detail(day):
+            for w in right.winfo_children():w.destroy()
+            r=records.get(day,{})
+            number=elapsed.at(day)
+            self.label(right,day.strftime("%Y.%m.%d")+" ("+"월화수목금토일"[day.weekday()]+")",14,True,fg=ACC).pack(anchor="w")
+            self.label(right,f"제2의 인생 {number:,}일차" if number else "시작일 이전 또는 미확인",10,fg=MUTED).pack(anchor="w",pady=(1,5))
+            self.label(right,"나의 기록",11,True).pack(anchor="w")
+            for key in footprints.REAL:
+                row=tk.Frame(right,bg=PAPER);row.pack(fill="x")
+                self.label(row,footprints.LABELS[key],9,fg=MUTED).pack(side="left")
+                self.label(row,str(r.get(key,0)),10,True,fg=ACC if r.get(key) else MUTED).pack(side="right")
+            if r.get("minutes"):self.label(right,f"활동 시간 · {r['minutes']//60}시간 {r['minutes']%60}분",9,fg=MUTED).pack(anchor="w")
+            self.label(right,"마을 활동",11,True).pack(anchor="w",pady=(5,0))
+            for key in footprints.VIRTUAL:
+                row=tk.Frame(right,bg=PAPER);row.pack(fill="x")
+                self.label(row,footprints.LABELS[key],9,fg=MUTED).pack(side="left")
+                self.label(row,"✓" if r.get(key) else "—",10,True,fg=ACC if r.get(key) else MUTED).pack(side="right")
+            if not footprints.totals(r)[0] and not footprints.totals(r)[1]:
+                self.label(right,"남긴 기록이 없는 날이에요.",9,fg=MUTED).pack(anchor="w",pady=4)
+            if number in elapsed.reached:self.label(right,f"✦ {number:,}일차 기념일",10,True,fg=ACC).pack(anchor="w",pady=(3,0))
+        def choose(day):
+            self._footprint_selected=day;render(day)
+        def render(day):
+            for w in head.winfo_children():w.destroy()
+            for w in calendar_grid.winfo_children():w.destroy()
+            month=day.replace(day=1)
+            def change(delta):
+                target=footprints.shift_month(month,delta)
+                if earliest.replace(day=1)<=target<=today.replace(day=1):choose(max(earliest,min(today,target)))
+            prev=self.button(head,"‹",lambda:change(-1));prev.pack(side="left")
+            if month<=earliest.replace(day=1):prev.state(["disabled"])
+            nxt=self.button(head,"›",lambda:change(1));nxt.pack(side="right")
+            if month>=today.replace(day=1):nxt.state(["disabled"])
+            self.button(head,"오늘",lambda:choose(today)).pack(side="right",padx=3)
+            self.label(head,month.strftime("%Y년 %m월"),13,True,fg=ACC).pack(side="left",padx=8)
+            for c,label in enumerate("월화수목금토일"):
+                calendar_grid.columnconfigure(c,weight=1,uniform="day")
+                self.label(calendar_grid,label,9,True,fg=MUTED).grid(row=0,column=c,sticky="ew")
+            for r in range(1,7):calendar_grid.rowconfigure(r,weight=1,uniform="week")
+            for i,n in enumerate(footprints.month_days(month)):
+                r,c=divmod(i,7);r+=1
+                current=month.replace(day=n) if n else None
+                valid=bool(current and earliest<=current<=today)
+                facts,game=footprints.totals(records.get(current,{})) if current else (0,0)
+                marks=("✦" if facts else "")+("◇" if game else "")
+                active=current==day;this_day=current==today
+                text=(str(n)+(" · 오늘" if this_day else "")+"\n"+(marks or " ")) if current else ""
+                bg=ui_theme.mix(PAPER,ACC,.16) if facts else SOFT if valid else PAPER
+                tile=tk.Label(calendar_grid,text=text,bg=bg,fg=ACC if active or facts or game else INK if valid else MUTED,
+                    font=(FONT,9,"bold" if active or this_day else "normal"),bd=0,highlightthickness=1,
+                    highlightbackground=ACC if active else LINE if valid else PAPER,pady=1)
+                tile.grid(row=r,column=c,sticky="nsew",padx=1,pady=1)
+                if valid:
+                    tile.configure(cursor="hand2",takefocus=True)
+                    tile.bind("<Button-1>",lambda e,v=current:choose(v));tile.bind("<Return>",lambda e,v=current:choose(v))
+                    tile.bind("<space>",lambda e,v=current:choose(v));tile.bind("<FocusIn>",lambda e,t=tile:t.configure(highlightbackground=ACC))
+                    tile.bind("<FocusOut>",lambda e,t=tile,a=active:t.configure(highlightbackground=ACC if a else LINE))
+                    tile._footprint_day=current
+            render_detail(day)
+        render(selected)
     def interior_scene(self,parent,space,caption,background=None,callback=None):
         appearance=decor.load(self.store);rank=character.calculate(self.store,self.day).rank
         positions=getattr(self,"_interior_positions",None)
@@ -683,7 +769,13 @@ class Omni(tk.Tk,CloudUI):
         self.button(heading,"모험 일지",lambda:self.show("adventure")).pack(side="right",padx=(0,5))
         self.button(heading,"동행",lambda:self.open_guide("guide_home")).pack(side="right",padx=(0,5))
         subtitle=tk.Frame(self.content,bg=BG);subtitle.pack(fill="x",pady=(3,8))
-        self.label(subtitle,f"{self.season} · {self.phase}의 작은 방 · 매일 새로운 지식 3개가 도착합니다.",10,fg=MUTED).pack(side="left")
+        elapsed=footprints.clock(self.store,self.day)
+        def open_footprints():
+            self._adventure_mode="footprints";self._footprint_selected=None;self.show("adventure")
+        day_label=self.label(subtitle,elapsed.label,11,True,fg=ACC,cursor="hand2")
+        day_label.pack(side="left",padx=(0,8));day_label.configure(takefocus=True)
+        day_label.bind("<Button-1>",lambda e:open_footprints());day_label.bind("<Return>",lambda e:open_footprints())
+        self.label(subtitle,f"{self.season} · {self.phase} · 매일 지식 3개",10,fg=MUTED).pack(side="left")
         explore=self.button(subtitle,"서재 직접 탐험",lambda:self.show("home_explore"),True)
         explore.configure(style="Room.TButton");explore.pack(side="right")
         top=tk.Frame(self.content,bg=BG);top.pack(fill="both",expand=True)

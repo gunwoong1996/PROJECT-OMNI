@@ -66,7 +66,12 @@ def main():
             w._adventure_mode="discoveries";snap("discovery-album","adventure")
             w._adventure_mode="today"
 
+            # A synthetic earlier start day makes the day count and calendar test visible.
+            s.set("start_day",(date.fromisoformat(day)-timedelta(days=40)).isoformat())
             snap("adventure-today","adventure")
+            w._adventure_mode="footprints";snap("life-footprints","adventure","낮")
+            snap("life-footprints-night","adventure")
+
             w._adventure_mode="rewards";snap("adventure-rewards","adventure","낮")
             w._adventure_mode="today";w.open_guide("guide_home");snap("companion","guide")
             companion.rename(s,"구름");companion.interact(s,day,"pet")

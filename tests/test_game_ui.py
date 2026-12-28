@@ -256,6 +256,31 @@ class GameUiTests(unittest.TestCase):
                     self.assertTrue(btn.winfo_ismapped(),btn.cget("text"))
                     self.assertLessEqual(btn.winfo_rooty()+btn.winfo_height(),w.footer.winfo_rooty(),btn.cget("text"))
                 w.show("world_map");w.update();self.assertIsNone(w.world_scene.discovery_node)
+                # 7.4: date clock is inclusive, calendar only reads current records.
+                from datetime import date,timedelta
+                from omni import footprints,cloud_state
+                original_start=w.store.get("start_day")
+                yesterday=date.fromisoformat(w.day)-timedelta(days=1)
+                w.store.set("start_day",(date.fromisoformat(w.day)-timedelta(days=40)).isoformat())
+                snapshot=cloud_state.snapshot(w.store)
+                w.show("home");w.update()
+                clock_label=next(v for v in descendants(w.content) if isinstance(v,tk.Label) and v.cget("text")=="제2의 인생 41일차")
+                self.assertTrue(clock_label.winfo_ismapped());clock_label.event_generate("<Button-1>");w.update()
+                self.assertEqual(w._adventure_mode,"footprints")
+                tiles=[v for v in descendants(w.content) if getattr(v,"_footprint_day",None)]
+                self.assertTrue(tiles)
+                self.assertTrue(all(v.winfo_ismapped() and v.winfo_rooty()+v.winfo_height()<=w.footer.winfo_rooty() for v in tiles))
+                # Navigate to an earlier month, then return to today.
+                next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="‹").invoke();w.update()
+                self.assertLess(w._footprint_selected.month if w._footprint_selected.year==date.fromisoformat(w.day).year else 0,date.fromisoformat(w.day).month)
+                next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="오늘").invoke();w.update()
+                self.assertEqual(w._footprint_selected,date.fromisoformat(w.day))
+                if yesterday.month==date.fromisoformat(w.day).month:
+                    next(v for v in descendants(w.content) if getattr(v,"_footprint_day",None)==yesterday).event_generate("<Button-1>");w.update()
+                    self.assertEqual(w._footprint_selected,yesterday)
+                self.assertEqual(cloud_state.snapshot(w.store),snapshot)
+                self.assertEqual(w.store.stats(),prior)
+                w.store.set("start_day",original_start)
                 self.assertFalse(world_errors,world_errors)
                 w.show("home");w.update()
                 w.store.set("world_navigation","0");w.show("home");w.update()
