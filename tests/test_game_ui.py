@@ -38,6 +38,11 @@ class GameUiTests(unittest.TestCase):
                     self.assertTrue(nav_label.winfo_ismapped(),name)
                     self.assertTrue(nav_label.cget("image"),name)
                 self.assertTrue(any(isinstance(v,tk.Canvas) and getattr(v,"_omni_photo",None) for v in descendants(w.content)))
+                self.assertTrue(any(isinstance(v,tk.Canvas) and getattr(v,"_omni_meter",False) for v in descendants(w.content)))
+                for name in ("오늘의 퀘스트","지식 학습","오늘의 선물","현실 미션","발전 아이디어"):
+                    label=next(v for v in descendants(w.content) if isinstance(v,tk.Label) and name in v.cget("text"))
+                    self.assertTrue(label.winfo_ismapped(),name)
+                    self.assertLess(label.winfo_rooty()+label.winfo_height(),w.winfo_rooty()+w.winfo_height(),name)
                 # Exercise both native button layouts and palette changes.
                 original_phase=w.phase
                 for phase in ("낮","밤"):
@@ -61,7 +66,10 @@ class GameUiTests(unittest.TestCase):
                 self.assertTrue(any(v.image_names() and "video_link" in v.tag_names() and "visual_link" in v.tag_names() for v in texts))
                 button("학습 완료 (+10 EXP)").invoke();w.update()
                 self.assertEqual(w.store.stats()[:2],(1,0))
+                self.assertIsNotNone(w._reward_box)
+                self.assertTrue(any(isinstance(v,tk.Label) and "+10 EXP"==v.cget("text") for v in descendants(w._reward_box)))
                 w.show("library");w.update()
+                self.assertIsNone(w._reward_box)
                 self.assertTrue(any(isinstance(v,tk.Label) and "지식 0" in v.cget("text") for v in descendants(w.content)))
                 w.show("map");w.update()
                 self.assertTrue(any(isinstance(v,tk.Label) and "발견한 별  1개" in v.cget("text") for v in descendants(w.content)))
@@ -70,6 +78,7 @@ class GameUiTests(unittest.TestCase):
                     button("선물 열기 (+10 EXP)").invoke()
                 w.update()
                 self.assertEqual(w.page,"collection")
+                self.assertIsNotNone(w._reward_box)
                 self.assertTrue(any(isinstance(v,tk.Label) and v.cget("image") for v in descendants(w.content)))
                 self.assertTrue(any(isinstance(v,ttk.Button) and v.cget("text")=="실물 이미지 검색" for v in descendants(w.content)))
                 self.assertEqual(w.store.stats()[:2],(1,1))

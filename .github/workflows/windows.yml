@@ -1,7 +1,7 @@
 name: Windows EXE
 on:
   push:
-    branches: [main, v5-cloud]
+    branches: [main, v5-cloud, v5-ui]
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,6 +15,15 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt
       - run: python -m unittest discover -s tests -v
+      - name: Render UI review screenshots
+        if: github.ref == 'refs/heads/v5-ui'
+        run: python scripts/capture_ui.py
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/v5-ui'
+        with:
+          name: OMNI-UI-preview
+          path: ui-preview
+          if-no-files-found: error
       - run: python -m PyInstaller --noconfirm --clean --onefile --windowed --collect-all keyring --collect-all jwt --collect-all cryptography --add-data "assets;assets" --name PROJECT-OMNI app.py
       - uses: actions/upload-artifact@v4
         with:

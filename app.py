@@ -13,7 +13,7 @@ from omni import core, ai, chatgpt, local_ai, provider, updater, __version__
 from omni.art import room_image, galaxy
 from omni import knowledge_art, collectible_art, weather, knowledge, sources
 from PIL import ImageTk
-from omni import ui_theme, cloud_state
+from omni import ui_theme, cloud_state, rpg_ui
 from omni.cloud_ui import CloudUI
 
 FONT="Malgun Gothic"
@@ -44,6 +44,7 @@ class Omni(tk.Tk,CloudUI):
         self.weather_label=tk.StringVar(value=f"{self.season} · 서울 기온 확인 중 · Open-Meteo")
         self.weather_current=None;self.weather_busy=False;self.weather_failed=False;self.weather_next=0
         self.growth_kind="mission";self.source_pending=set()
+        self._reward_box=None;self._reward_job=None
         self.status=tk.StringVar(value="작은 방에서 시작하는 무한한 세계")
         self.styles(); self.build(); self.tick()
         self.after(100,self.cloud_startup)
@@ -133,15 +134,16 @@ class Omni(tk.Tk,CloudUI):
         for page in order:
             icon,title=items[page]
             selected=self.page==page
-            color="#2A3546" if selected else NAV
+            color="#2C394D" if selected else NAV
             foreground="#E6C898" if selected else "#C8D1DF"
             b=tk.Label(self.nav,text="  "+title,image=ui_theme.icon(self,page,foreground),compound="left",bg=color,fg=foreground,
-                       font=(FONT,11,"bold" if selected else "normal"),anchor="w",padx=10,pady=7,cursor="hand2")
+                       font=(FONT,11,"bold" if selected else "normal"),anchor="w",padx=10,pady=6,cursor="hand2",
+                       highlightthickness=1,highlightbackground="#A98A59" if selected else NAV)
             b.pack(fill="x",pady=2)
             widgets[page]=b
             b.bind("<Button-1>",lambda e,x=page:press(e,x))
             b.bind("<ButtonRelease-1>",lambda e,x=page:release(e,x))
-            b.bind("<Enter>",lambda e,b=b:b.configure(bg="#263347"))
+            b.bind("<Enter>",lambda e,b=b:b.configure(bg="#334258"))
             b.bind("<Leave>",lambda e,b=b,c=color:b.configure(bg=c))
         self.label(self.nav,"메뉴를 끌어 순서 변경",9,bg=NAV,fg="#8E9BAD").pack(anchor="w",pady=(4,0))
         self.label(self.nav,"PROJECT : OMNI  v."+__version__,9,bg=NAV,fg="#8E9BAD").pack(side="bottom",anchor="w")
@@ -195,12 +197,50 @@ class Omni(tk.Tk,CloudUI):
         if not self.store.daily_count(self.day) or not self.store.rows("SELECT title FROM gifts WHERE day=? AND title IS NOT NULL",(self.day,)) or self.store.growth_missing(self.day):
             self.attempted.add(self.day); self.start("daily",self.day)
     def show(self,page):
+        self.dismiss_reward()
         if self.cloud_pending and page!="settings":page="settings"
         self.page=page;self.recolor()
         self.header_title.configure(text=next((title for key,_,title in NAV_ITEMS if key==page),"OMNI"))
         self.refresh_nav()
         for child in self.content.winfo_children():child.destroy()
         getattr(self,"view_"+page)()
+    def dismiss_reward(self):
+        job=getattr(self,"_reward_job",None)
+        if job is not None:
+            try:self.after_cancel(job)
+            except tk.TclError:pass
+        self._reward_job=None
+        box=getattr(self,"_reward_box",None)
+        if box is not None:
+            try:box.destroy()
+            except tk.TclError:pass
+        self._reward_box=None
+    def reward(self,before,title,detail=""):
+        after=self.store.stats();delta,level_up=rpg_ui.reward_delta(before,after)
+        if not delta:return
+        self.dismiss_reward()
+        # Nonmodal notification: no focus grab, no fake reward, never obscures action bar.
+        box=tk.Frame(self.main,bg="#202637",highlightbackground="#D4B483",highlightthickness=2,padx=4,pady=4)
+        self._reward_box=box
+        box.place(relx=1,rely=1,x=-18,y=-36,anchor="se",width=310,height=92)
+        art=tk.Canvas(box,width=84,height=78,bg="#202637",highlightthickness=0);art.pack(side="left",fill="y")
+        image=ImageTk.PhotoImage(rpg_ui.emblem(1),master=art);art._photo=image
+        art.create_image(42,35,image=image)
+        copy=tk.Frame(box,bg="#202637");copy.pack(side="left",fill="both",expand=True,padx=(3,2))
+        caption=f"LEVEL UP · Lv. {after[3]:02}" if level_up else title
+        self.label(copy,caption,11,True,bg="#202637",fg="#F5D6A1",wraplength=200,justify="left").pack(anchor="w")
+        self.label(copy,f"+{delta} EXP",19,True,bg="#202637",fg="#FFE9B8",family=DISPLAY_FONT).pack(anchor="w")
+        if detail:self.label(copy,detail,9,bg="#202637",fg="#C8D1DF",wraplength=192,justify="left").pack(anchor="w")
+        for widget in (box,art,copy,*copy.winfo_children()):
+            widget.bind("<Button-1>",lambda e:self.dismiss_reward());widget.configure(cursor="hand2")
+        def frame(n=0):
+            if self._reward_box is not box:return
+            art.delete("spark")
+            for x,y,size,color in rpg_ui.particle_frame(n):
+                art.create_rectangle(x,y,x+size,y+size,fill=color,outline="",tags="spark")
+            if n<26:self._reward_job=self.after(40,lambda:frame(n+1))
+            else:self._reward_job=self.after(1500,self.dismiss_reward)
+        frame()
     def heading(self,title,subtitle=""):
         self.label(self.content,title,23,True).pack(anchor="w",pady=(2,0))
         if subtitle:self.label(self.content,subtitle,10,fg=MUTED,wraplength=750,justify="left").pack(anchor="w",pady=(3,8))
@@ -209,7 +249,8 @@ class Omni(tk.Tk,CloudUI):
         self.heading("나만의 작은 서재",f"{self.season} · {self.phase}의 작은 방 · 오늘의 발견을 시작해 보세요.")
         top=tk.Frame(self.content,bg=BG);top.pack(fill="both",expand=True)
         scene=self.card(top,rounded=True);scene.pack(side="left",fill="both",expand=True,padx=(0,12))
-        art=tk.Canvas(scene,bg=SOFT,highlightthickness=0,height=240)
+        scene.configure(highlightthickness=1,highlightbackground=LINE)
+        art=tk.Canvas(scene,bg="#202637",highlightthickness=0,height=240)
         art.pack(fill="both",expand=True,padx=10,pady=(10,0))
         pending=self.store.rows("SELECT 1 FROM gifts WHERE claimed=0 AND day<=?",(self.day,))
         art.bind("<Configure>",lambda e:room_image(art,self.phase,bool(pending),self.show,self.season))
@@ -218,20 +259,46 @@ class Omni(tk.Tk,CloudUI):
             button=self.button(controls," "+text,lambda p=page:self.show(p))
             button.configure(image=ui_theme.icon(self,page,INK,16),compound="left")
             button.pack(side="left",fill="x",expand=True,padx=3)
-        right=self.card(top,rounded=True,padx=18,pady=18);right.pack(side="right",fill="y");right.configure(width=240);right.pack_propagate(False)
-        self.label(right,self.store.get("nickname","초보 탐구자"),11,True,fg=MUTED,wraplength=198,justify="left").pack(anchor="w")
-        self.label(right,f"Lv. {lv:02}",33,True,fg=ACC,family=DISPLAY_FONT).pack(anchor="w",pady=(2,0))
-        self.label(right,f"EXP  {xp} / 100",10,fg=MUTED,family=DISPLAY_FONT).pack(anchor="w",pady=4)
-        ttk.Progressbar(right,value=xp,maximum=100).pack(fill="x",pady=(0,17))
-        completed=self.store.rows("SELECT COUNT(*) FROM knowledge WHERE day=? AND daily=1 AND learned=1",(self.day,))[0][0]
-        self.label(right,"오늘의 발견",12,True).pack(anchor="w",pady=(0,5))
-        for name,val,dest in [("지식 학습",f"{completed} / 3","learn"),("미수령 선물",str(len(pending)),"gift")]:
-            row=tk.Frame(right,bg=PAPER);row.pack(fill="x",pady=3)
-            self.label(row,name,10,fg=MUTED).pack(side="left")
-            self.label(row,val,11,True).pack(side="right")
-            self.button(right,"학습 시작" if dest=="learn" else "우편함 열기",lambda p=dest:self.show(p),dest=="learn").pack(fill="x",pady=(1,7))
+        right=self.card(top,rounded=True,padx=12,pady=12);right.pack(side="right",fill="y");right.configure(width=242);right.pack_propagate(False)
+        profile=tk.Frame(right,bg=PAPER);profile.pack(fill="x")
+        crest=tk.Label(profile,bg=PAPER,bd=0)
+        crest._photo=ImageTk.PhotoImage(rpg_ui.emblem(2),master=crest);crest.configure(image=crest._photo)
+        crest.pack(side="left",padx=(0,9))
+        identity=tk.Frame(profile,bg=PAPER);identity.pack(side="left",fill="x",expand=True)
+        self.label(identity,self.store.get("nickname","초보 탐구자"),11,True,wraplength=150,justify="left").pack(anchor="w")
+        self.label(identity,f"Lv. {lv:02}",25,True,fg=ACC,family=DISPLAY_FONT).pack(anchor="w")
+        exp=tk.Frame(right,bg=PAPER);exp.pack(fill="x",pady=(7,0))
+        self.label(exp,"EXP",9,True,fg=MUTED,family=DISPLAY_FONT).pack(side="left")
+        self.label(exp,f"{xp} / 100",9,True,fg=ACC,family=DISPLAY_FONT).pack(side="right")
+        rpg_ui.PixelMeter(right,xp,PAPER,ACC,SOFT,ui_theme.mix(ACC,"#ffffff",.35)).pack(fill="x",pady=(1,8))
+        tk.Frame(right,bg=LINE,height=1).pack(fill="x",pady=(0,7))
+        quests=rpg_ui.daily_quests(self.store,self.day)
+        quest_head=tk.Frame(right,bg=PAPER);quest_head.pack(fill="x",pady=(0,4))
+        self.label(quest_head,"오늘의 퀘스트",12,True).pack(side="left")
+        self.label(quest_head,f"{sum(q.complete for q in quests)}/4",10,True,fg=ACC).pack(side="right")
+        def go(target):
+            if target.startswith("growth:"):self.select_growth(target.split(":")[1])
+            else:self.show(target)
+        for q in quests:
+            row=tk.Frame(right,bg=SOFT,padx=6,pady=4,highlightthickness=1,highlightbackground=LINE)
+            row.pack(fill="x",pady=2)
+            marker="✓" if q.complete else "◇"
+            lhs=self.label(row,marker+"  "+q.title,9,True,bg=SOFT)
+            lhs.pack(side="left")
+            rhs=self.label(row,q.progress,9,True,bg=SOFT,fg=ACC if q.complete else INK)
+            rhs.pack(side="right")
+            # Keep the entire quest accessible with mouse or keyboard.
+            for widget in (row,lhs,rhs):
+                widget.configure(cursor="hand2")
+                widget.bind("<Button-1>",lambda e,t=q.target:go(t))
+            row.configure(takefocus=True)
+            row.bind("<Return>",lambda e,t=q.target:go(t))
+            row.bind("<space>",lambda e,t=q.target:go(t))
+            row.bind("<FocusIn>",lambda e,r=row:r.configure(highlightbackground=ACC))
+            row.bind("<FocusOut>",lambda e,r=row:r.configure(highlightbackground=LINE))
+        self.label(right,f"미수령 선물 {len(pending)}개",9,fg=MUTED).pack(anchor="w",pady=(4,0))
         if not (self.plan_enabled or self.local_enabled):
-            self.button(right,"AI 연결 설정",lambda:self.show("settings")).pack(side="bottom",fill="x")
+            self.button(right,"AI 연결 설정",lambda:self.show("settings")).pack(fill="x",pady=(4,0))
         metrics=tk.Frame(self.content,bg=BG);metrics.pack(fill="x",pady=(12,0))
         m,i=self.store.growth_stats()
         for label,value,icon,target in [("발견한 지식",k,"✦","library"),("소장품",g,"◇","collection"),("생각 기록",n,"✎","notes"),("성장 완료",m+i,"✧","growth")]:
@@ -280,7 +347,7 @@ class Omni(tk.Tk,CloudUI):
         text.tag_configure("emphasis",font=(FONT,12,"bold"),foreground=INK)
         def display(i):
             selection[0]=i
-            for j,b in enumerate(buttons):b.configure(bg=SOFT if i==j else PAPER,fg=INK)
+            for j,b in enumerate(buttons):b.configure(bg=SOFT if i==j else PAPER,fg=INK,highlightbackground=ACC if i==j else LINE)
             value=detail(rows[i]);parts=value.split("\n",1)
             text.configure(state="normal");text.delete("1.0","end")
             text.insert("end",parts[0]+"\n","title")
@@ -327,8 +394,21 @@ class Omni(tk.Tk,CloudUI):
                 title,enabled=action_state(rows[i]) if action_state else (action_title,True)
                 btn.configure(text=title,state="normal" if enabled else "disabled")
         for i,label in enumerate(labels):
-            b=tk.Label(tray,text=label,bg=PAPER,fg=INK,font=(FONT,11),anchor="w",justify="left",wraplength=220,padx=10,pady=13,cursor="hand2")
-            b.pack(fill="x",pady=2);b.bind("<Button-1>",lambda e,j=i:display(j));buttons.append(b)
+            record=rows[i]
+            style=dict(text=label,bg=PAPER,fg=INK,font=(FONT,10),anchor="w",justify="left",wraplength=214,padx=9,pady=10,cursor="hand2",highlightthickness=1,highlightbackground=LINE,takefocus=True)
+            if media:
+                style["text"]=label+"\n"+record["category"]+" · "+record["day"]
+                style["wraplength"]=164
+            b=tk.Label(tray,**style)
+            if media:
+                b._photo=ImageTk.PhotoImage(rpg_ui.knowledge_icon(record["category"]),master=b)
+                b.configure(image=b._photo,compound="left",padx=6)
+            b.pack(fill="x",pady=3)
+            b.bind("<Button-1>",lambda e,j=i:display(j));b.bind("<Return>",lambda e,j=i:display(j));b.bind("<space>",lambda e,j=i:display(j))
+            b.bind("<Enter>",lambda e,w=b:w.configure(highlightbackground=ACC))
+            b.bind("<Leave>",lambda e,w=b,j=i:w.configure(highlightbackground=ACC if j==selection[0] else LINE))
+            b.bind("<MouseWheel>",lambda e:c.yview_scroll(-1 if e.delta>0 else 1,"units"))
+            buttons.append(b)
         if rows:display(min(max(0,initial),len(rows)-1))
         else:
             self.label(tray,"아직 발견한 기록이 없어요.",10,fg=MUTED,wraplength=215).pack(pady=16)
@@ -364,9 +444,11 @@ class Omni(tk.Tk,CloudUI):
     def advance_growth(self,r):
         if r["kind"]=="idea" and r["progress"]==1:
             if not messagebox.askyesno("구현 완료 확인","이 기능을 실제로 구현했나요? 아이디어 채택만으로는 구현되지 않습니다."):return
+        before=self.store.stats()
         if self.store.advance_growth(r["day"],r["kind"],r["progress"]):
             self.status.set("OMNI 발전 아이디어 채택 · 구현 대기" if r["kind"]=="idea" and r["progress"]==0 else "두 세계의 성장 기록 완료 · +10 EXP")
         self.show("growth")
+        self.reward(before,"성장 퀘스트 완료")
 
     def text_link(self,text,label,tag,action):
         text.insert("end",label,tag)
@@ -436,8 +518,9 @@ class Omni(tk.Tk,CloudUI):
         self.label(win,r["title"],16,True,wraplength=650).pack(anchor="w",padx=16,pady=10)
         bar=tk.Frame(win,bg=BG);bar.pack(side="bottom",fill="x",padx=16,pady=10)
         def answer(result):
+            before=self.store.stats()
             if self.store.answer_review(r["letter_day"],result,self.day):self.status.set("복습 완료 · +5 EXP")
-            win.destroy();self.show("review")
+            win.destroy();self.show("review");self.reward(before,"복습 완료")
         if not r["result"]:
             self.button(bar,"기억했어요 (+5 EXP)",lambda:answer("remembered"),True).pack(side="left",padx=4)
             self.button(bar,"다시 복습할래요 (+5 EXP)",lambda:answer("again")).pack(side="left",padx=4)
@@ -466,10 +549,12 @@ class Omni(tk.Tk,CloudUI):
                          action_state=lambda r:("학습 완료됨",False) if r["learned"] else ("학습 완료 (+10 EXP)",True),
                          initial=initial,media=True)
     def learn(self,r):
-        self.store.learn(r["id"],self.day);self.status.set("백과사전 등록 완료 · 지식 우주에 새로운 별이 밝혀졌습니다. +10 EXP");self.show(self.page)
+        before=self.store.stats()
+        self.store.learn(r["id"],self.day);self.status.set("백과사전 등록 완료 · 지식 우주에 새로운 별이 밝혀졌습니다.");self.show(self.page)
+        self.reward(before,"새로운 지식 발견",r["title"][:23])
     def view_library(self):
-        self.heading("백과사전","대분류 → 중분류 → 소분류 → 개별 지식")
         rows=self.store.rows("SELECT * FROM knowledge WHERE learned=1 AND deleted=0 ORDER BY category,subcategory,title")
+        self.heading("백과사전",f"발견한 지식 {len(rows)}개 · 탐험 분야 {len({r['category'] for r in rows})}/{len(core.CATEGORIES)} · 대분류 → 중분류 → 소분류")
         target=getattr(self,"library_selected",None)
         selected=next((r for r in rows if r["id"]==target),None)
         self.library_selected=None
@@ -564,16 +649,16 @@ class Omni(tk.Tk,CloudUI):
             if r["day"]==self.day:self.start("daily",r["day"])
             elif messagebox.askyesno("지난 선물","이 날짜의 선물을 생성할까요? 구독 또는 무료 로컬 AI를 사용합니다."):self.start("gift",r["day"])
             return
+        before=self.store.stats()
         self.store.claim(r["day"])
-        self.status.set("소장품 전시장 등록 완료 · +10 EXP")
+        self.status.set("소장품 전시장 등록 완료")
         self.gift_selected_day=r["day"]
-        messagebox.showinfo("선물 수령 완료",f"{r['title']}\n{r['category']} · +10 EXP\n\n소장품 전시장에 등록되었습니다.")
-        self.show("collection")
+        self.show("collection");self.reward(before,"소장품 획득",r["title"][:23])
     def view_collection(self):
         self.heading("나의 소장품 전시장","현실의 수집품을 닮은 오리지널 픽셀 스프라이트 · 진열품을 클릭해 기록을 열어 보세요.")
         rows=self.store.rows("SELECT * FROM gifts WHERE claimed=1 AND deleted=0 ORDER BY day DESC")
         controls=tk.Frame(self.content,bg=BG);controls.pack(fill="x",pady=(0,8))
-        self.label(controls,f"전시품 {len(rows)}개",11,True).pack(side="left")
+        self.label(controls,f"전시품 {len(rows)}개 · 수집 분야 {len({r['category'] for r in rows})}/{len(core.GIFT_CATEGORIES)}",11,True).pack(side="left")
         selected=tk.StringVar(value="전체")
         ttk.Combobox(controls,textvariable=selected,values=("전체",)+core.GIFT_CATEGORIES,state="readonly",width=16).pack(side="right")
         split=tk.Frame(self.content,bg=BG);split.pack(fill="both",expand=True)
@@ -588,14 +673,22 @@ class Omni(tk.Tk,CloudUI):
         viewport.configure(yscrollcommand=scroll.set)
         tray=tk.Frame(viewport,bg=PAPER);wid=viewport.create_window((0,0),window=tray,anchor="nw")
         tray.bind("<Configure>",lambda e:viewport.configure(scrollregion=viewport.bbox("all")))
-        viewport.bind("<Configure>",lambda e:viewport.itemconfigure(wid,width=e.width))
+        def resize(e):
+            viewport.itemconfigure(wid,width=e.width)
+            layout(e.width)
+        viewport.bind("<Configure>",resize)
         def wheel(e):
             viewport.yview_scroll(-1 if e.delta>0 else 1,"units")
         viewport.bind("<MouseWheel>",wheel)
+        current=[getattr(self,"gift_selected_day",None)]
+        tiles=[];cols=[0]
         def display(r):
+            current[0]=r["day"];self.gift_selected_day=r["day"]
+            highlight()
             for child in detail.winfo_children():child.destroy()
+            self.label(detail,"수집 기록",9,True,fg=ACC).pack(anchor="w",pady=(0,4))
             self.label(detail,r["title"],14,True,wraplength=245,justify="left").pack(anchor="w")
-            self.label(detail,r["category"]+" · "+r["day"],9,fg=MUTED).pack(anchor="w",pady=(4,8))
+            self.label(detail,r["category"]+" · 발견 "+r["day"],9,fg=MUTED).pack(anchor="w",pady=(4,8))
             actions=tk.Frame(detail,bg=PAPER);actions.pack(fill="x",pady=(0,5))
             self.button(actions,"수정",lambda:self.edit_record("gift",r),True).pack(side="left",fill="x",expand=True,padx=(0,3))
             self.button(actions,"삭제",lambda:self.remove_record("gift",r)).pack(side="left",fill="x",expand=True)
@@ -610,31 +703,53 @@ class Omni(tk.Tk,CloudUI):
             txt.image_create("end",image=txt._photo)
             txt.insert("end","\n픽셀 표현 · 실제 제품 사진 아님\n\n"+r["body"]+"\n\n참고 자료 (AI 제안 · 미검증)\n"+r["source"]+("\n\n나의 감상 / 추가 기록\n"+r["personal"] if r["personal"] else ""))
             txt.configure(state="disabled")
+        def highlight():
+            for record,case,widgets in tiles:
+                active=record["day"]==current[0]
+                color=SOFT if active else PAPER
+                case.configure(bg=color,highlightbackground=ACC if active else LINE)
+                for child in widgets:child.configure(bg=color)
+        def layout(width):
+            count=max(1,min(4,max(1,width)//155))
+            if count==cols[0]:return
+            cols[0]=count
+            for col in range(4):tray.grid_columnconfigure(col,weight=1 if col<count else 0,uniform="shelf" if col<count else "")
+            for j,(_,case,_) in enumerate(tiles):case.grid(row=j//count,column=j%count,sticky="nsew",padx=4,pady=5)
         def fill():
             for child in tray.winfo_children():child.destroy()
+            tiles.clear();cols[0]=0
             subset=[r for r in rows if selected.get()=="전체" or r["category"]==selected.get()]
-            for col in range(2):tray.grid_columnconfigure(col,weight=1,uniform="shelf")
-            if not subset:self.label(tray,"이 분야의 전시품이 아직 없습니다.",10,fg=MUTED).grid(row=0,column=0,columnspan=2,pady=16)
+            if not subset:
+                self.label(tray,"이 분야의 전시품이 아직 없습니다.",10,fg=MUTED).grid(row=0,column=0,pady=16)
+                for child in detail.winfo_children():child.destroy()
+                self.label(detail,"선택한 분야에 전시품이 없습니다.",10,fg=MUTED,wraplength=240).pack(pady=20)
             for j,r in enumerate(subset):
-                case=self.card(tray,padx=4,pady=6);case.grid(row=j//2,column=j%2,sticky="nsew",padx=4,pady=5)
+                case=self.card(tray,padx=6,pady=7);case.configure(highlightthickness=1,highlightbackground=LINE,takefocus=True)
                 image=collectible_art.illustration(r["title"],r["category"],scale=1)
-                # A compact sprite fits even a 1000px minimum-size window.
                 picture=ImageTk.PhotoImage(image,master=case)
-                tile=tk.Label(case,image=picture,bg=PAPER,cursor="hand2");tile._photo=picture;tile.pack()
-                title=self.label(case,r["title"],11,True,wraplength=125,justify="center");title.pack(pady=(4,2))
-                meta=self.label(case,r["category"],9,fg=MUTED);meta.pack()
-                for widget in (case,tile,title,meta):
-                    widget.bind("<Button-1>",lambda e,r=r:display(r));widget.bind("<MouseWheel>",wheel)
+                tile=tk.Label(case,image=picture,bg=PAPER,cursor="hand2",bd=0);tile._photo=picture;tile.pack()
+                title=self.label(case,r["title"],10,True,wraplength=133,justify="center");title.pack(pady=(5,3))
+                meta=self.label(case,r["category"],9,fg=ACC);meta.pack()
+                date=self.label(case,r["day"],8,fg=MUTED,family=DISPLAY_FONT);date.pack(pady=(2,0))
+                widgets=(tile,title,meta,date)
+                tiles.append((r,case,widgets))
+                for widget in (case,*widgets):
+                    widget.configure(cursor="hand2");widget.bind("<Button-1>",lambda e,r=r:display(r));widget.bind("<MouseWheel>",wheel)
+                case.bind("<Return>",lambda e,r=r:display(r));case.bind("<space>",lambda e,r=r:display(r))
+                case.bind("<Enter>",lambda e,c=case:c.configure(highlightbackground=ACC))
+                case.bind("<Leave>",lambda e:highlight())
+            # Layout reflows on resize without re-rendering the pixel art.
+            layout(max(viewport.winfo_width(),310))
+            if subset:display(next((r for r in subset if r["day"]==current[0]),subset[0]))
             viewport.yview_moveto(0)
         selected.trace_add("write",lambda *_:fill())
         fill()
-        chosen=getattr(self,"gift_selected_day",None)
-        display(next((r for r in rows if r["day"]==chosen),rows[0]))
     def view_notes(self):
-        self.heading("생각 기록","나만의 이야기. 메모는 PC에만 저장됩니다.")
+        self.heading("생각 기록","나만의 이야기 · 계정 모드는 클라우드 동기화, 로컬 모드는 이 PC에 저장")
         t=tk.Text(self.content,height=5,wrap="word",bg=PAPER,fg=INK,font=(FONT,11),padx=10,pady=8,bd=0);t.pack(fill="x")
         def save():
-            try:self.store.note(t.get("1.0","end"));self.show("notes")
+            try:
+                before=self.store.stats();self.store.note(t.get("1.0","end"));self.show("notes");self.reward(before,"생각 기록 완료")
             except ValueError as e:messagebox.showwarning("기록",str(e))
         self.button(self.content,"메모 저장 (+5 EXP)",save,True).pack(anchor="e",pady=8)
         rows=self.store.rows("SELECT * FROM notes WHERE deleted=0 ORDER BY id DESC")
@@ -990,7 +1105,7 @@ class Omni(tk.Tk,CloudUI):
         if (self.busy or self.login_busy or self.update_busy) and not messagebox.askyesno("종료","AI 생성 중입니다. 종료하면 이번 결과는 저장되지 않을 수 있습니다. 종료할까요?"):return
         if self.cloud_busy:return
         if not self.cloud_exit():return
-        self.store.close();self.destroy()
+        self.dismiss_reward();self.store.close();self.destroy()
 
 if __name__=="__main__":
     if not updater.handle_helper():Omni().mainloop()
