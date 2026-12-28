@@ -21,6 +21,9 @@ class ReleaseSafetyTests(unittest.TestCase):
                     self.assertEqual(original,cloud_state.digest(cloud_state.snapshot(copy)))
                     self.assertEqual(original,cloud_state.digest(cloud_state.snapshot(s)))
                 finally:copy.close()
+                # Windows cannot remove an SQLite backup while its connection is open.
+                b.unlink()
+                self.assertFalse(b.exists())
             finally:s.close()
     def test_input_errors_distinct(self):
         self.assertEqual(account_input_error("signup","a@example.test","12345678",""),"")

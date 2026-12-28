@@ -2,6 +2,7 @@
 import json
 import hashlib
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from .core import Store
 
@@ -77,5 +78,6 @@ def backup(store,path):
     path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
     # Avoid overwriting the only prior backup.
     if path.exists():raise FileExistsError(path)
-    with sqlite3.connect(path) as target:store.db.backup(target)
+    with closing(sqlite3.connect(path)) as target:
+        store.db.backup(target)
     return path
