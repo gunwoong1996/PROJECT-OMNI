@@ -204,7 +204,7 @@ class GameUiTests(unittest.TestCase):
                 self.assertEqual(set(sc.npc_boxes),set(adventure.FIELD_GUIDES))
                 self.assertIsNotNone(sc.dog_box)
                 # Approach an NPC via keyboard-entry path (same interaction as a walk).
-                sc.walker=village.Walker(adventure.FIELD_GUIDES["guide_library"]);sc.paint()
+                sc.walker=village.Walker(sc.npc_walkers["guide_library"].node);sc.paint()
                 sc.focus_force();w.update()
                 prior=w.store.stats();sc.event_generate("<KeyPress-e>");w.update()
                 self.assertEqual(w.page,"guide");self.assertEqual(w._guide_key,"guide_library")
@@ -214,7 +214,17 @@ class GameUiTests(unittest.TestCase):
                 self.assertEqual(w.page,"world_map")
                 next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="동행").invoke();w.update()
                 self.assertEqual(w._guide_key,"guide_home")
+                from omni import companion
+                with patch("app.simpledialog.askstring",return_value="구름"):
+                    next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="이름 변경").invoke();w.update()
+                self.assertEqual(companion.load(w.store)["name"],"구름")
                 next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="쓰다듬기").invoke();w.update()
+                next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="공놀이").invoke();w.update()
+                self.assertEqual(companion.load(w.store)["days"],[w.day])
+                for label in ("쓰다듬기","공놀이","인사하기","이름 변경","오늘의 모험","마을 산책"):
+                    button=next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")==label)
+                    self.assertTrue(button.winfo_ismapped(),label)
+                    self.assertLessEqual(button.winfo_rooty()+button.winfo_height(),w.footer.winfo_rooty(),label)
                 self.assertEqual(w.store.stats(),prior)
                 next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="오늘의 모험").invoke();w.update()
                 self.assertEqual(w.page,"adventure")

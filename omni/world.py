@@ -8,7 +8,7 @@ import time
 import math
 import tkinter as tk
 from PIL import Image, ImageTk
-from . import life, life_expansion, life_story, village, adventure
+from . import life, life_expansion, life_story, village, adventure, residents, companion
 
 ASSETS=Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent.parent))/"assets"
 
@@ -148,6 +148,8 @@ class VillageScene(Scene):
         self.walker=village.Walker(start);self.gender=gender;self.rank=rank
         self.status=status or (lambda text:None);self.remember=remember or (lambda node:None)
         self.guide=guide;self.accessory=accessory;self.dog_photos={};self.npc_boxes={};self.npc_photos=[]
+        self.patrols={key:residents.Patrol(key,phase) for key in adventure.FIELD_GUIDES} if guide else {}
+        self.npc_walkers={key:p.walker for key,p in self.patrols.items()}
         self.trail=[self.walker.position];self.dog_position=self.walker.position;self.dog_facing="right"
         self.animated=animated;self.held_keys=set();self.destination=None;self.sprite_photos={}
         self._job=None;self._closed=False;self._last=time.monotonic();self._last_node=None;self._last_caption=None
@@ -173,19 +175,12 @@ class VillageScene(Scene):
         self._ring=self.create_oval(0,0,0,0,outline="#f3d390",width=2,state="hidden")
         self._shadow=self.create_oval(0,0,0,0,fill="#2b2730",outline="")
         self._dog_item=self.create_image(0,0,anchor="s")
-        if self.guide:
-            _,_,w,h=self.view_rect
-            size=max(22,round(34*min(w/village.WIDTH,h/village.HEIGHT)))
-            for key,node in adventure.FIELD_GUIDES.items():
-                x,y=self.map_point(village.NODES[node])
-                # Stand on the verge, allowing the player to use the original lane.
-                x+=14;y-=5
-                pic=ImageTk.PhotoImage(village.sprite("female" if key in ("guide_library","guide_museum") else "male",2,"down",0).resize((round(size*.75),size),Image.Resampling.NEAREST),master=self)
-                self.npc_photos.append(pic)
-                self.create_image(x,y,image=pic,anchor="s")
-                self.create_oval(x-6,y-size-11,x+6,y-size+1,fill="#263746",outline="#eed49d")
-                self.create_text(x,y-size-5,text="!",font=(self.font,8,"bold"),fill="#ffe6b4")
-                self.npc_boxes[key]=(x-11,y-size-12,x+11,y+3)
+        self.npc_items={};self.npc_photos={}
+        for key in self.npc_walkers:
+            icon=self.create_image(0,0,anchor="s")
+            mark=self.create_oval(0,0,0,0,fill="#263746",outline="#eed49d")
+            label=self.create_text(0,0,text="!",font=(self.font,8,"bold"),fill="#ffe6b4")
+            self.npc_items[key]=(icon,mark,label)
         self._sprite_item=self.create_image(0,0,anchor="s")
         self._hint_bg=self.create_rectangle(0,0,0,0,fill="#25313b",outline="#edcf96",state="hidden")
         self._hint=self.create_text(0,0,text="E",font=(self.font,8,"bold"),fill="#ffdf9f",state="hidden")
@@ -206,6 +201,7 @@ class VillageScene(Scene):
         self.coords(self._shadow,px-width*.32,py-4,px+width*.32,py+2)
         self.coords(self._sprite_item,px,py)
         self.paint_dog(height)
+        self.paint_npcs()
         door=self.walker.near_door
         npc=self.near_guide() if not door else None
         if door or npc:
@@ -226,10 +222,24 @@ class VillageScene(Scene):
         else:
             self.destination=None;self.itemconfigure(self._ring,state="hidden")
         if self.animated:self.ambient(time.monotonic())
+    def paint_npcs(self):
+        _,_,w,h=self.view_rect
+        size=max(22,round(34*min(w/village.WIDTH,h/village.HEIGHT)))
+        for key,walker in self.npc_walkers.items():
+            x,y=self.map_point(walker.position);x+=14;y-=5
+            frame=1+int(walker.walked/8)%2 if walker.moving else 0
+            cache=(key,walker.facing,frame,size)
+            if cache not in self.npc_photos:
+                img=residents.sprite(key,walker.facing,frame).resize((round(size*.75),size),Image.Resampling.NEAREST)
+                self.npc_photos[cache]=ImageTk.PhotoImage(img,master=self)
+            icon,mark,label=self.npc_items[key]
+            self.itemconfigure(icon,image=self.npc_photos[cache]);self.coords(icon,x,y)
+            self.coords(mark,x-6,y-size-11,x+6,y-size+1);self.coords(label,x,y-size-5)
+            self.npc_boxes[key]=(x-12,y-size-12,x+12,y+3)
     def near_guide(self):
-        if not self.guide:return None
-        key=min(adventure.FIELD_GUIDES,key=lambda k:village.distance(self.walker.position,village.NODES[adventure.FIELD_GUIDES[k]]))
-        return key if village.distance(self.walker.position,village.NODES[adventure.FIELD_GUIDES[key]])<=23 else None
+        if not self.npc_walkers:return None
+        key=min(self.npc_walkers,key=lambda k:village.distance(self.walker.position,self.npc_walkers[k].position))
+        return key if village.distance(self.walker.position,self.npc_walkers[key].position)<=23 else None
     def paint_dog(self,height):
         # Follow the previously walked path, not a straight line through river.
         pos=self.walker.position
@@ -246,10 +256,11 @@ class VillageScene(Scene):
         if abs(target[0]-old[0])>.2:self.dog_facing="right" if target[0]>old[0] else "left"
         self.dog_position=target
         width=max(20,round(height*.86));h=max(15,round(width*.75))
-        frame=1+int(self.walker.walked/8)%2 if moving else 0
-        key=(self.dog_facing,frame,width,h)
+        frame=1+int(self.walker.walked/8)%2 if moving else int(time.monotonic()*3)%3 if self.animated else 0
+        pose="walk" if moving else "rest" if self.phase=="밤" else "sit"
+        key=(self.dog_facing,frame,width,h,pose)
         if key not in self.dog_photos:
-            im=adventure.dog(key[0],key[1],self.accessory).resize((width,h),Image.Resampling.NEAREST)
+            im=companion.pose_sprite(pose,frame,self.accessory,self.dog_facing).resize((width,h),Image.Resampling.NEAREST)
             self.dog_photos[key]=ImageTk.PhotoImage(im,master=self)
         self.itemconfigure(self._dog_item,image=self.dog_photos[key])
         x,y=self.map_point(target)
@@ -286,6 +297,8 @@ class VillageScene(Scene):
         t=time.monotonic();dt=min(.12,t-self._last);self._last=t
         dx=sum(self.KEYS[k][0] for k in self.held_keys);dy=sum(self.KEYS[k][1] for k in self.held_keys)
         self.walker.step(dt,(dx,dy) if dx or dy else None)
+        if self.animated:
+            for patrol in self.patrols.values():patrol.step(dt)
         self.paint();self._job=self.after(35,self.tick)
     def key_press(self,event):
         key=event.keysym.lower()

@@ -3,6 +3,7 @@ import json
 from dataclasses import dataclass
 from functools import lru_cache
 from PIL import Image, ImageDraw, ImageEnhance
+from . import companion
 
 KEY="appearance_v1"
 GENDERS={"male":"남성","female":"여성"}
@@ -28,10 +29,11 @@ POSITIONS={"upper":(187,146),"middle":(187,190),"lower":(187,231)}
 def decode(raw):
     if not raw:return {"gender":"male","equipped":{}}
     data=json.loads(raw)
-    if not isinstance(data,dict) or set(data)!={"gender","equipped"} or data["gender"] not in GENDERS or not isinstance(data["equipped"],dict):
+    if not isinstance(data,dict) or not {"gender","equipped"}<=set(data) or set(data)-{"gender","equipped","companion"} or data["gender"] not in GENDERS or not isinstance(data["equipped"],dict):
         raise ValueError("꾸미기 설정 형식 오류")
     for slot,key in data["equipped"].items():
         if not isinstance(key,str) or key not in BY_KEY or BY_KEY[key].slot!=slot:raise ValueError("가구 설정 오류")
+    if "companion" in data:companion.validate(data["companion"])
     return data
 
 def load(store):return decode(store.get(KEY))

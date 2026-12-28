@@ -68,7 +68,9 @@ def restore(store,data):
     elif store.get(life_story.KEY):raise ValueError("인생 연대기 기록이 없는 이전 버전의 저장본입니다. 기존 기록을 보존했습니다.")
     if decor.KEY in settings:
         if not settings[decor.KEY]:raise ValueError("꾸미기 설정 형식 오류")
-        decor.decode(settings[decor.KEY])
+        incoming=decor.decode(settings[decor.KEY])
+        if "companion" in decor.load(store) and "companion" not in incoming:
+            raise ValueError("동행 기록이 없는 이전 버전의 저장본입니다. 기존 기록을 보존했습니다.")
     elif store.get(decor.KEY):raise ValueError("꾸미기 설정이 없는 이전 버전의 저장본입니다. 기존 기록을 보존했습니다.")
     if daily_event.KEY in settings:
         if not settings[daily_event.KEY]:raise ValueError("사건 기록 저장 형식 오류")

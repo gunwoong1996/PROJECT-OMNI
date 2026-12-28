@@ -1,5 +1,5 @@
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog
+from tkinter import ttk, messagebox, filedialog, simpledialog
 import threading
 import queue
 import math
@@ -13,7 +13,7 @@ from omni import core, ai, chatgpt, local_ai, provider, updater, __version__
 from omni.art import room_image, galaxy
 from omni import knowledge_art, collectible_art, weather, knowledge, sources
 from PIL import Image, ImageTk
-from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio, world, character, decor, daily_event, adventure, solar
+from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio, world, character, decor, daily_event, adventure, solar, residents, companion
 from omni.cloud_ui import CloudUI
 
 FONT="Malgun Gothic"
@@ -316,35 +316,75 @@ class Omni(tk.Tk,CloudUI):
         self.button(head,"돌아가기",lambda:self.show(getattr(self,"_guide_origin","world_map"))).pack(side="right")
         body=self.card(self.content,rounded=True,padx=18,pady=18);body.pack(fill="both",expand=True,pady=(12,0))
         picture=tk.Canvas(body,bg="#202b38",highlightthickness=0,width=240,height=210);picture.pack(side="left",fill="both",expand=True,padx=(0,15))
-        from omni import village
         count=sum(daily_event.collection(daily_event.load(self.store))[0].values())
-        is_dog=key=="guide_home"
-        image=adventure.dog("right",0,adventure.ribbon(count)) if is_dog else village.sprite("female" if key in ("guide_library","guide_museum") else "male",2,"down",0)
-        scale=5
-        photo=ImageTk.PhotoImage(image.resize((image.width*scale,image.height*scale),Image.Resampling.NEAREST),master=picture);picture._photo=photo
+        is_dog=key=="guide_home";profile=companion.load(self.store) if is_dog else None
+        name=profile["name"] if is_dog else g.name
+        pose=["rest" if self.phase=="밤" else "sit"];frame=[0];job=[None]
+        animated=self.store.get("room_animation","1")!="0"
+        photos={}
         def draw(e=None):
-            picture.delete("all");w,h=picture.winfo_width(),picture.winfo_height()
+            w,h=picture.winfo_width(),picture.winfo_height()
+            if w<2 or h<2:return
+            picture.delete("all")
+            f=frame[0]%2
+            image=companion.pose_sprite(pose[0],f,adventure.ribbon(count)) if is_dog else residents.sprite(key,"down",0)
+            scale=max(1,min(6,int(min(w*.68/image.width,h*.55/image.height))))
+            cache=(pose[0],f,scale)
+            if cache not in photos:
+                photos[cache]=ImageTk.PhotoImage(image.resize((image.width*scale,image.height*scale),Image.Resampling.NEAREST),master=picture)
             picture.create_oval(w*.18,h*.64,w*.82,h*.83,fill="#364451",outline="#9c845e",width=2)
-            picture.create_image(w/2,h*.71,image=photo,anchor="s")
-            picture.create_text(w/2,h*.9,text=g.name,font=(FONT,14,"bold"),fill="#efd5a5")
-        picture.bind("<Configure>",draw)
+            picture.create_image(w/2,h*.71-(f*2 if animated and not is_dog else 0),image=photos[cache],anchor="s")
+            picture.create_text(w/2,h*.9,text=name,font=(FONT,14,"bold"),fill="#efd5a5")
+        def animate():
+            frame[0]+=1;draw();job[0]=picture.after(280,animate)
+        def stop(e):
+            if e.widget is picture and job[0] is not None:
+                picture.after_cancel(job[0]);job[0]=None
+        picture.bind("<Configure>",lambda e:(photos.clear(),draw()))
+        picture.bind("<Destroy>",stop,add="+")
+        if animated:job[0]=picture.after(280,animate)
         right=tk.Frame(body,bg=PAPER,width=370);right.pack(side="right",fill="both",expand=True);right.pack_propagate(False)
-        self.label(right,g.name,21,True,fg=ACC).pack(anchor="w",pady=(4,8))
-        message=tk.StringVar(value=g.lines[getattr(self,"_guide_line",0)%len(g.lines)])
-        self.label(right,textvariable=message,size=13,wraplength=300,justify="left").pack(anchor="w",pady=10)
-        def talk():
-            self._guide_line=(getattr(self,"_guide_line",0)+1)%len(g.lines)
-            message.set(g.lines[self._guide_line])
-        def pet():
-            message.set("별빛이 기분 좋게 꼬리를 흔듭니다. ♥")
-            self.status.set("함께 보낸 작은 순간 · 경험치나 보상은 변하지 않아요.")
-        self.button(right,"쓰다듬기" if is_dog else "다음 이야기",pet if is_dog else talk).pack(fill="x",pady=5)
-        self.button(right,g.action,lambda:self.show(g.target),True).pack(fill="x",pady=5)
+        title=tk.Frame(right,bg=PAPER);title.pack(fill="x",pady=(0,4))
+        self.label(title,name,19,True,fg=ACC,wraplength=230).pack(side="left")
+        lines=g.lines if is_dog else residents.dialogue(key,self.phase,self.day)
         if is_dog:
-            self.button(right,"마을 산책",lambda:self.show("world_map")).pack(fill="x",pady=5)
+            def rename():
+                value=simpledialog.askstring("동행 이름","새 이름 (1~16자)",initialvalue=name,parent=self)
+                if value is None:return
+                try:changed=companion.rename(self.store,value)
+                except ValueError as exc:messagebox.showwarning("동행 이름",str(exc),parent=self);return
+                if changed:self.show("guide")
+            self.button(title,"이름 변경",rename).pack(side="right")
+        else:self.label(right,f"{self.phase} · {residents.routine(key,self.phase)}",10,fg=MUTED).pack(anchor="w")
+        message=tk.StringVar(value=lines[getattr(self,"_guide_line",0)%len(lines)])
+        self.label(right,textvariable=message,size=12,wraplength=290,justify="left").pack(anchor="w",pady=(5,8))
+        def talk():
+            self._guide_line=(getattr(self,"_guide_line",0)+1)%len(lines)
+            message.set(lines[self._guide_line])
+        if is_dog:
+            bond_status=tk.StringVar()
+            def refresh_bond():
+                current=companion.load(self.store);n,stage,target=companion.bond(current)
+                bond_status.set(f"{stage} · 함께한 {n}일"+(f" / 다음 {target}일" if target else "")+("\n오늘 교감 완료" if self.day in current["days"] else "\n오늘 함께할 수 있어요"))
+            refresh_bond()
+            self.label(right,textvariable=bond_status,size=10,fg=ACC,wraplength=290,justify="left").pack(anchor="w",pady=(0,5))
+            def interact(action):
+                companion.interact(self.store,self.day,action)
+                pose[0]={"pet":"pet","play":"play","greet":"sit"}[action];draw()
+                message.set(name+{"pet":"이 기분 좋게 꼬리를 흔듭니다. ♥","play":"이 공을 따라 신나게 뛰어갑니다!","greet":"이 반갑게 고개를 들고 바라봅니다."}[action])
+                refresh_bond();self.status.set("함께 보낸 작은 순간 · 경험치나 보상은 변하지 않아요.")
+            actions=tk.Frame(right,bg=PAPER);actions.pack(fill="x",pady=(0,4))
+            for action,label in (("pet","쓰다듬기"),("play","공놀이"),("greet","인사하기")):
+                self.button(actions,label,lambda a=action:interact(a)).pack(side="left",fill="x",expand=True,padx=1)
+        else:self.button(right,"다음 이야기",talk).pack(fill="x",pady=4)
+        self.button(right,g.action,lambda:self.show(g.target),True).pack(fill="x",pady=4)
+        if is_dog:
+            self.button(right,"마을 산책",lambda:self.show("world_map")).pack(fill="x",pady=4)
             collar=("기본 목줄","파란 리본","황금 리본")[adventure.ribbon(count)]
-            self.label(right,f"동행 장식 · {collar}\n사건 수령 3회 / 10회에 자동 해금",10,fg=MUTED,wraplength=300,justify="left").pack(anchor="w",pady=7)
-        else:self.label(right,"마을 주민과의 대화는 정해진 이야기로 제공돼요.",9,fg=MUTED,wraplength=300,justify="left").pack(anchor="w",pady=7)
+            self.label(right,f"동행 장식 · {collar} (사건 3 / 10회 해금)\n교감은 하루 한 번 기록되며 쉬어도 줄지 않아요.",9,fg=MUTED,wraplength=290,justify="left").pack(anchor="w",pady=3)
+        else:
+            self.button(right,"오늘의 사건",lambda:self.show("daily_event")).pack(fill="x",pady=4)
+            self.label(right,"시간대와 날짜에 따라 달라지는 마을 이야기 · AI 사용 없음",9,fg=MUTED,wraplength=290,justify="left").pack(anchor="w",pady=5)
     def view_adventure(self):
         data=adventure.overview(self.store,self.day);state=data["character"];summary=data["summary"]
         head=tk.Frame(self.content,bg=BG);head.pack(fill="x")
