@@ -43,6 +43,11 @@ class GameUiTests(unittest.TestCase):
                     label=next(v for v in descendants(w.content) if isinstance(v,tk.Label) and name in v.cget("text"))
                     self.assertTrue(label.winfo_ismapped(),name)
                     self.assertLess(label.winfo_rooty()+label.winfo_height(),w.winfo_rooty()+w.winfo_height(),name)
+                for name in ("책상","망원경","선물","일기장"):
+                    quick=next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text").strip()==name)
+                    self.assertTrue(quick.winfo_ismapped(),name)
+                    self.assertGreaterEqual(quick.winfo_width(),quick.winfo_reqwidth(),name)
+                    self.assertLessEqual(quick.winfo_rootx()+quick.winfo_width(),w.winfo_rootx()+w.winfo_width(),name)
                 # Exercise both native button layouts and palette changes.
                 original_phase=w.phase
                 for phase in ("낮","밤"):

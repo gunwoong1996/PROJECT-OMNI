@@ -33,9 +33,13 @@ def main():
                 s.save(d,gift=dict(title=cat+" · 전시 기록 "+str(n+1),category=cat,body="도감 UI 검증을 위한 예시 기록입니다.",source="검증용 기록"));s.claim(d)
             def snap(name,page,phase="밤",size=(1000,650)):
                 w.geometry(f"{size[0]}x{size[1]}+0+0")
-                w.phase=phase;w.show(page);w.update();time.sleep(.22);w.update_idletasks()
-                x,y=w.winfo_rootx(),w.winfo_rooty()
-                im=ImageGrab.grab(bbox=(x,y,x+w.winfo_width(),y+w.winfo_height()))
+                stamp=core.now().replace(hour={"밤":22,"낮":14}[phase])
+                with patch("omni.core.now",return_value=stamp):
+                    w.phase=phase;w.time_label.set(f"{stamp:%H:%M:%S}  ·  {phase}");w.show(page);w.update()
+                    for _ in range(15):
+                        time.sleep(.08);w.update()
+                    x,y=w.winfo_rootx(),w.winfo_rooty()
+                    im=ImageGrab.grab(bbox=(x,y,x+w.winfo_width(),y+w.winfo_height()))
                 im.save(out/(name+".png"))
                 print(name,im.size)
             snap("home-night","home")

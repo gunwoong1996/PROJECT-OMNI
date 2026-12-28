@@ -71,6 +71,7 @@ class Omni(tk.Tk,CloudUI):
         s.configure("TButton",font=(FONT,10,"bold"),padding=(12,7),background=SOFT,foreground=INK,borderwidth=0,focuscolor=LINE)
         s.configure("Accent.TButton",font=(FONT,10,"bold"),padding=(12,7),background=ACC)
         ui_theme.style_buttons(self,s,PAPER,INK,ACC,MUTED,SOFT,LINE,self.phase=="밤")
+        s.configure("Room.TButton",font=(FONT,10,"bold"),padding=(3,5))
         s.configure("TEntry",padding=8,fieldbackground=PAPER,foreground=INK,bordercolor=LINE,lightcolor=LINE,darkcolor=LINE,insertcolor=INK)
         s.configure("TCombobox",padding=6,fieldbackground=PAPER,foreground=INK,background=SOFT)
         s.map("TCombobox",fieldbackground=[("readonly",PAPER)],foreground=[("readonly",INK)],selectbackground=[("readonly",PAPER)],selectforeground=[("readonly",INK)])
@@ -255,10 +256,11 @@ class Omni(tk.Tk,CloudUI):
         pending=self.store.rows("SELECT 1 FROM gifts WHERE claimed=0 AND day<=?",(self.day,))
         art.bind("<Configure>",lambda e:room_image(art,self.phase,bool(pending),self.show,self.season))
         controls=tk.Frame(scene,bg=PAPER,padx=8,pady=10);controls.pack(fill="x")
-        for text,page in [("책상","learn"),("망원경","map"),("선물","gift"),("일기장","notes")]:
+        for idx,(text,page) in enumerate([("책상","learn"),("망원경","map"),("선물","gift"),("일기장","notes")]):
             button=self.button(controls," "+text,lambda p=page:self.show(p))
-            button.configure(image=ui_theme.icon(self,page,INK,16),compound="left")
-            button.pack(side="left",fill="x",expand=True,padx=3)
+            button.configure(image=ui_theme.icon(self,page,INK,16),compound="left",style="Room.TButton",width=6)
+            controls.grid_columnconfigure(idx,weight=1,uniform="room")
+            button.grid(row=0,column=idx,sticky="ew",padx=2)
         right=self.card(top,rounded=True,padx=10,pady=6);right.pack(side="right",fill="y",before=scene);right.configure(width=242);right.pack_propagate(False)
         profile=tk.Frame(right,bg=PAPER);profile.pack(fill="x")
         crest=tk.Label(profile,bg=PAPER,bd=0)
