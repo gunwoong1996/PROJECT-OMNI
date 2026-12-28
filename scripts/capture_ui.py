@@ -8,7 +8,7 @@ from datetime import date,timedelta
 from PIL import ImageGrab
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import app
-from omni import core,life,life_expansion
+from omni import core,life,life_expansion,life_story
 
 def main():
     out=Path("ui-preview");out.mkdir(exist_ok=True)
@@ -63,6 +63,13 @@ def main():
             life_expansion.put_skill(s,"Python","공부","Python",600,"개발 역량 기록")
             life_expansion.put_honor(s,day,"첫 마라톤 완주","운동","화면 검증용 예시 업적입니다.","",day)
             life_expansion.put_honor(s,day,"개인 프로젝트 완성","개발·프로젝트","화면 검증용 예시 업적입니다.","",day)
+            life_story.put_event(s,day,"성장","나만의 프로젝트 시작","새로운 여정의 첫날",day)
+            life_story.put_philosophy(s,"가치관","꾸준함","매일 조금씩 성장하기",day)
+            life_story.put_goal(s,"건강","장기","마라톤 도전","기록을 이어가기","",40,day)
+            snap("timeline","timeline")
+            snap("philosophy","philosophy")
+            snap("journey","journey")
+            snap("proof","proof")
             snap("skills","skills")
             snap("honor","honor")
             w._honor_mode="badges";snap("honor-badges","honor","낮");w._honor_mode="records"

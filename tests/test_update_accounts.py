@@ -22,10 +22,10 @@ class AccountTests(unittest.TestCase):
             self.assertEqual(chatgpt.load(),a)
 
 class UpdateTests(unittest.TestCase):
-    def release(self,tag="v6.0.0"):
+    def release(self,tag="v7.0.0"):
         return dict(tag_name=tag,assets=[dict(name=updater.ASSET, size=123,digest="sha256:"+"a"*64,browser_download_url=f"https://github.com/{updater.REPO}/releases/download/{tag}/{updater.ASSET}")])
     def test_only_new_valid_release(self):
-        self.assertEqual(updater.parse_release(self.release())["tag"],"v6.0.0")
+        self.assertEqual(updater.parse_release(self.release())["tag"],"v7.0.0")
         self.assertIsNone(updater.parse_release(self.release("v4.0.0")))
         self.assertIsNone(updater.parse_release(self.release("v"+updater.__version__)))
         with patch("omni.updater.__version__","4.5.0"):

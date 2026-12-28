@@ -13,7 +13,7 @@ from omni import core, ai, chatgpt, local_ai, provider, updater, __version__
 from omni.art import room_image, galaxy
 from omni import knowledge_art, collectible_art, weather, knowledge, sources
 from PIL import ImageTk
-from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion
+from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio
 from omni.cloud_ui import CloudUI
 
 FONT="Malgun Gothic"
@@ -31,10 +31,7 @@ NAV_ITEMS=[("home","⌂","나의 방"),("profile","♙","나의 인물도감"),(
     ("gift","◇","별빛 우편함"),("collection","▦","소장품 전시장"),("honor","✦","명예의 전당"),
     ("notes","✎","생각 기록"),("philosophy","▤","나의 철학"),("timeline","✧","인생 연대기"),
     ("proof","◇","나를 증명하기"),("settings","⚙","설정")]
-FUTURE={"journey":("미지의 여정","단기·장기 목표와 버킷리스트를 기록하는 모험 지도","v5.8"),
-    "philosophy":("나의 철학","가치관과 신념의 변화 기록","v5.7"),
-    "timeline":("인생 연대기","삶의 중요한 사건을 시간순으로 기록","v5.7"),
-    "proof":("나를 증명하기","선택한 기록만 타인에게 보여주는 공개용 인생 프로필","v6.0")}
+FUTURE={}
 
 
 class Omni(tk.Tk,CloudUI):
@@ -285,8 +282,7 @@ class Omni(tk.Tk,CloudUI):
         self.header_title.configure(text=next((title for key,_,title in NAV_ITEMS if key==page),"OMNI"))
         self.refresh_nav()
         for child in self.content.winfo_children():child.destroy()
-        if page in FUTURE:self.view_future(page)
-        else:getattr(self,"view_"+page)()
+        getattr(self,"view_"+page)()
     def dismiss_reward(self):
         job=getattr(self,"_reward_job",None)
         if job is not None:
@@ -397,14 +393,152 @@ class Omni(tk.Tk,CloudUI):
             self.label(c,str(value),19,True,family=DISPLAY_FONT).pack(anchor="w")
             for widget in (c,*c.winfo_children()):
                 widget.bind("<Button-1>",lambda e,p=target:self.show(p));widget.configure(cursor="hand2")
-    def view_future(self,page):
-        title,description,version=FUTURE[page]
-        self.heading(title,description)
-        box=self.card(self.content,rounded=True,padx=24,pady=20);box.pack(fill="x",pady=12)
-        self.label(box,"개발 예정",12,True,fg=ACC).pack(anchor="w")
-        self.label(box,description,16,True,wraplength=600,justify="left").pack(anchor="w",pady=8)
-        self.label(box,version+" 목표 · 아직 데이터 입력 및 공개 기능은 제공되지 않습니다.",10,fg=MUTED,wraplength=570,justify="left").pack(anchor="w")
-        self.button(box,"나의 인물도감으로",lambda:self.show("profile"),True).pack(anchor="w",pady=(16,0))
+    def view_timeline(self):self.view_story("events")
+    def view_philosophy(self):self.view_story("philosophies")
+    def view_journey(self):self.view_story("goals")
+    def view_story(self,kind):
+        cfg={"events":("인생 연대기","삶의 중요한 순간 · 기록한 사건, 업적, 완료한 목표를 시간순으로 확인","사건 추가","timeline"),
+             "philosophies":("나의 철학","나의 신념과 가치관 · 달라진 생각도 함께 보존","철학 추가","philosophy"),
+             "goals":("미지의 여정","앞으로 이루고 싶은 목표 · 단기, 중기, 장기, 버킷리스트","목표 추가","journey")}
+        title,subtitle,add_label,page=cfg[kind];self.heading(title,subtitle)
+        raw=life_story.load(self.store)
+        if kind=="events":rows=life_story.timeline(self.store)
+        else:rows=[dict(r,key=r["id"]) for r in raw[kind]]
+        top=self.card(self.content,rounded=True,padx=10,pady=8);top.pack(fill="x",pady=(0,8))
+        self.button(top,add_label,lambda:self.edit_story(kind),True).pack(side="right")
+        summary=(f"기록 {len(rows)}개 · 직접 기록 {len(raw[kind])}개" if kind=="events" else
+                 f"목표 {len(rows)}개 · 완료 {sum(r['progress']==100 for r in rows)}개" if kind=="goals" else f"철학 {len(rows)}개 · 수정 이력 {sum(len(r['history']) for r in rows)}개")
+        self.label(top,summary,12,True).pack(side="left")
+        split=tk.Frame(self.content,bg=BG);split.pack(fill="both",expand=True)
+        left=self.card(split,rounded=True,padx=8,pady=8);left.pack(side="left",fill="both",expand=True,padx=(0,8))
+        right=self.card(split,rounded=True,padx=12,pady=8);right.pack(side="right",fill="both",expand=True);right.configure(width=340);right.pack_propagate(False)
+        self.label(left,{"events":"시간의 흐름","philosophies":"가치관의 장","goals":"나의 목표"}[kind],12,True,fg=ACC).pack(anchor="w",pady=(0,5))
+        holder=tk.Frame(left,bg=PAPER);holder.pack(fill="both",expand=True)
+        tree=ttk.Treeview(holder,columns=("meta",),show="tree headings",selectmode="browse")
+        tree.heading("#0",text="기록");tree.heading("meta",text="진행률" if kind=="goals" else "날짜")
+        tree.column("#0",width=165,minwidth=110,stretch=True);tree.column("meta",width=103,minwidth=90,stretch=False,anchor="center")
+        sb=ttk.Scrollbar(holder,command=tree.yview);sb.pack(side="right",fill="y");tree.configure(yscrollcommand=sb.set);tree.pack(fill="both",expand=True)
+        by_id={r["key"]:r for r in rows}
+        groups={}
+        for r in rows:
+            group=r["day"][:4]+"년" if kind=="events" else r["horizon"] if kind=="goals" else r["category"]
+            if group not in groups:
+                groups[group]=tree.insert("","end",iid="group"+str(len(groups)),text=group,open=True,image=ui_theme.icon(self,page,ACC,16))
+            tree.insert(groups[group],"end",iid=r["key"],text=r["title"],values=(f"{r['progress']}%" if kind=="goals" else r["day"],))
+        def display(r=None):
+            for child in right.winfo_children():child.destroy()
+            if not r:
+                self.label(right,"첫 기록을 남겨 보세요",14,True).pack(anchor="w",pady=(6,5))
+                self.label(right,subtitle,10,fg=MUTED,wraplength=280,justify="left").pack(anchor="w")
+                self.button(right,add_label,lambda:self.edit_story(kind),True).pack(anchor="w",pady=10);return
+            setattr(self,"_selected_"+kind,r["key"])
+            actions=tk.Frame(right,bg=PAPER);actions.pack(fill="x",pady=(0,6))
+            source=r.get("source","event")
+            if kind=="events" and source!="event":
+                def open_source():
+                    if source=="honor":self._honor_selected=r["id"];self._honor_mode="records";self.show("honor")
+                    else:self._selected_goals=r["id"];self.show("journey")
+                self.button(actions,"원본 기록 열기",open_source,True).pack(fill="x")
+            else:
+                self.button(actions,"수정",lambda:self.edit_story(kind,r),True).pack(side="left",fill="x",expand=True,padx=(0,4))
+                def remove():
+                    if messagebox.askyesno("기록 삭제","선택한 기록을 삭제할까요?",parent=self):
+                        life_story.delete(self.store,kind,r["id"]);setattr(self,"_selected_"+kind,None);self.show(page)
+                self.button(actions,"삭제",remove).pack(side="left",fill="x",expand=True)
+            self.label(right,r["title"],15,True,wraplength=290,justify="left").pack(anchor="w")
+            self.label(right,r["category"]+(f" · {r['day']}" if kind!="goals" else " · "+r["horizon"]),9,fg=MUTED).pack(anchor="w",pady=(2,4))
+            if kind=="goals":
+                self.label(right,f"진행률 {r['progress']}%"+(" · 달성" if r["completed"] else ""),12,True,fg=ACC).pack(anchor="w")
+                rpg_ui.PixelMeter(right,r["progress"],PAPER,ACC,SOFT,ui_theme.mix(ACC,"#ffffff",.35)).pack(fill="x",pady=(2,4))
+                if r["progress"]<100:
+                    def complete():
+                        if messagebox.askyesno("목표 달성","이 목표를 실제로 완료했나요?",parent=self):
+                            life_story.put_goal(self.store,r["category"],r["horizon"],r["title"],r["body"],r["due"],100,self.day,r["id"]);self.show(page)
+                    self.button(right,"목표 완료",complete,True).pack(fill="x",pady=(0,4))
+            detail=tk.Frame(right,bg=PAPER);detail.pack(fill="both",expand=True)
+            t=tk.Text(detail,width=1,height=1,wrap="word",bg=PAPER,fg=INK,font=(FONT,10),bd=0,padx=4,pady=4)
+            scroll=ttk.Scrollbar(detail,command=t.yview);scroll.pack(side="right",fill="y");t.configure(yscrollcommand=scroll.set);t.pack(fill="both",expand=True)
+            if kind=="goals":
+                t.insert("end",f"시작일 {r['created']}\n목표일 {r['due'] or '미정'}\n"+(f"달성일 {r['completed']}\n" if r["completed"] else "")+"\n")
+            t.insert("end",r["body"] or "아직 설명이 없습니다.")
+            if kind=="events" and source!="event":t.insert("end","\n\n원본 기록에서 수정하면 연대기에도 반영됩니다.")
+            if kind=="philosophies":
+                t.insert("end",f"\n\n변화 기록 · {len(r['history'])}개\n")
+                for old in reversed(r["history"]):t.insert("end",f"\n{old['day']} · {old['category']}\n{old['title']}\n{old['body']}\n")
+            t.configure(state="disabled")
+        def select(e=None):
+            choice=tree.selection()
+            if choice and choice[0] in by_id:display(by_id[choice[0]])
+        tree.bind("<<TreeviewSelect>>",select)
+        if rows:
+            key=getattr(self,"_selected_"+kind,None);key=key if key in by_id else rows[0]["key"]
+            tree.selection_set(key);tree.see(key);display(by_id[key])
+        else:display()
+    def edit_story(self,kind,record=None):
+        r=record or {}
+        title,page,cats={"events":("인생 사건","timeline",life_story.EVENT_CATEGORIES),"philosophies":("철학","philosophy",life_story.PHILOSOPHY_CATEGORIES),"goals":("목표","journey",life_story.GOAL_CATEGORIES)}[kind]
+        win,f,actions=self.form_dialog(title+(" 수정" if record else " 추가"),520,550)
+        spec=[("title","제목","",None),("category","분야",cats[0],cats)]
+        if kind=="events":spec.insert(0,("day","사건 날짜 (YYYY-MM-DD)",self.day,None))
+        if kind=="goals":spec.extend([("horizon","기간","단기",life_story.HORIZONS),("due","목표 날짜 (선택, YYYY-MM-DD)","",None),("progress","진행률 (0~100)",0,None)])
+        values={}
+        for key,label,default,allowed in spec:
+            var=tk.StringVar(value=str(r.get(key,default)));values[key]=var
+            ttk.Label(f,text=label).pack(anchor="w",pady=(5,2))
+            if allowed:ttk.Combobox(f,textvariable=var,values=allowed,state="readonly").pack(fill="x")
+            else:ttk.Entry(f,textvariable=var).pack(fill="x")
+        ttk.Label(f,text="나의 이야기 / 설명 (2000자)").pack(anchor="w",pady=(6,2))
+        body=tk.Text(f,height=5,wrap="word",font=(FONT,10),bg=PAPER,fg=INK);body.insert("1.0",r.get("body",""));body.pack(fill="x")
+        if kind=="philosophies":ttk.Label(f,text="수정하면 이전 생각이 변화 기록에 남습니다.",wraplength=430).pack(anchor="w",pady=6)
+        def save():
+            d={k:v.get() for k,v in values.items()};copy=body.get("1.0","end-1c")
+            try:
+                if kind=="events":item=life_story.put_event(self.store,d["day"],d["category"],d["title"],copy,self.day,r.get("id"))
+                elif kind=="philosophies":item=life_story.put_philosophy(self.store,d["category"],d["title"],copy,self.day,r.get("id"))
+                else:item=life_story.put_goal(self.store,d["category"],d["horizon"],d["title"],copy,d["due"],d["progress"],self.day,r.get("id"))
+            except (ValueError,sqlite3.Error) as exc:messagebox.showwarning("인생 기록",str(exc),parent=win);return
+            setattr(self,"_selected_"+kind,("event:" if kind=="events" else "")+item["id"])
+            win.destroy();self.show(page);self.status.set("인생 기록 저장 완료")
+        self.button(actions,"저장",save,True).pack(side="right");self.button(actions,"취소",win.destroy).pack(side="right",padx=4)
+    def view_proof(self):
+        self.heading("나를 증명하기","공개할 기록만 직접 선택 · 기본 비공개 · 오프라인 HTML 포트폴리오")
+        items=portfolio.candidates(self.store,self.day)
+        top=self.card(self.content,rounded=True,padx=10,pady=8);top.pack(fill="x",pady=(0,8))
+        mode=tk.StringVar(value=portfolio.MODES[0])
+        cb=ttk.Combobox(top,textvariable=mode,values=portfolio.MODES,state="readonly",width=19);cb.pack(side="left")
+        count=self.label(top,"선택 0개",10,True,fg=ACC);count.pack(side="left",padx=8)
+        def export():
+            chosen=chosen_items()
+            if not chosen:return
+            if not messagebox.askyesno("포트폴리오 내보내기",f"선택한 {len(chosen)}개를 HTML 파일로 저장할까요?\n파일을 전달하면 상대가 내용을 읽을 수 있습니다. 미리보기를 확인해 주세요.",parent=self):return
+            path=filedialog.asksaveasfilename(parent=self,title="포트폴리오 저장",defaultextension=".html",initialfile="OMNI-portfolio.html",filetypes=[("HTML 문서","*.html")])
+            if not path:return
+            try:portfolio.write_html(path,chosen,mode.get())
+            except (OSError,ValueError) as exc:messagebox.showwarning("포트폴리오",str(exc),parent=self);return
+            self.status.set("선택 기록만 HTML로 저장 완료 · 웹에 게시되지 않았습니다.")
+        export_btn=self.button(top,"HTML 저장",export,True);export_btn.pack(side="right");export_btn.configure(state="disabled")
+        split=tk.Frame(self.content,bg=BG);split.pack(fill="both",expand=True)
+        left=self.card(split,rounded=True,padx=8,pady=8);left.pack(side="left",fill="both",expand=True,padx=(0,8))
+        right=self.card(split,rounded=True,padx=12,pady=8);right.pack(side="right",fill="both",expand=True);right.configure(width=350);right.pack_propagate(False)
+        self.label(left,"공개할 항목 선택",12,True,fg=ACC).pack(anchor="w")
+        self.label(left,"클릭하면 선택 / 해제됩니다.",9,fg=MUTED).pack(anchor="w",pady=(0,5))
+        bottom=tk.Frame(left,bg=PAPER);bottom.pack(side="bottom",fill="x",pady=(5,0))
+        self.button(bottom,"선택 모두 해제",lambda:(box.selection_clear(0,"end"),refresh())).pack(fill="x")
+        holder=tk.Frame(left,bg=PAPER);holder.pack(fill="both",expand=True)
+        box=tk.Listbox(holder,selectmode="multiple",exportselection=False,bg=PAPER,fg=INK,selectbackground=SOFT,selectforeground=ACC,font=(FONT,10),bd=0,highlightthickness=0,activestyle="none")
+        scrollbar=ttk.Scrollbar(holder,command=box.yview);scrollbar.pack(side="right",fill="y");box.configure(yscrollcommand=scrollbar.set);box.pack(fill="both",expand=True)
+        for item in items:box.insert("end",f"[{item.section}] {item.title}")
+        self.label(right,"공개 내용 미리보기",12,True,fg=ACC).pack(anchor="w",pady=(0,5))
+        pane=tk.Frame(right,bg=PAPER);pane.pack(fill="both",expand=True)
+        t=tk.Text(pane,width=1,height=1,wrap="word",bg=PAPER,fg=INK,font=(FONT,10),bd=0,padx=4,pady=4)
+        sb=ttk.Scrollbar(pane,command=t.yview);sb.pack(side="right",fill="y");t.configure(yscrollcommand=sb.set);t.pack(fill="both",expand=True)
+        self.label(right,"파일은 자동 게시되지 않습니다. 이미지·비공개 메모·철학의 이전 이력은 포함하지 않습니다.",9,fg=MUTED,wraplength=300,justify="left").pack(anchor="w",pady=(4,0))
+        def chosen_items():return [items[i] for i in box.curselection()]
+        def refresh(e=None):
+            chosen=chosen_items();count.configure(text=f"선택 {len(chosen)}개");export_btn.configure(state="normal" if chosen else "disabled")
+            t.configure(state="normal");t.delete("1.0","end")
+            t.insert("end",portfolio.preview(chosen,mode.get()) if chosen else "선택한 항목이 없습니다.\n\n왼쪽에서 공유할 기록을 하나씩 선택하세요.");t.configure(state="disabled")
+        box.bind("<<ListboxSelect>>",refresh);cb.bind("<<ComboboxSelected>>",refresh);refresh()
     def view_profile(self):
         self.heading("나의 인물도감","나를 소개하는 기록 · 실제 활동에 따라 성장하는 개인 프로필")
         state=life.load(self.store)["profile"];k,g,n,lv,xp=self.store.stats()

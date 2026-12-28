@@ -281,9 +281,37 @@ class GameUiTests(unittest.TestCase):
                 with patch("app.messagebox.askyesno",return_value=True):
                     next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="삭제").invoke()
                 w.update();self.assertFalse(ex.load(w.store)["honors"])
-                for target in app.FUTURE:
-                    w.show(target);w.update()
-                    self.assertTrue(any(isinstance(v,tk.Label) and "개발 예정" in v.cget("text") for v in descendants(w.content)))
+                from omni import life_story as story
+                def fill_story(page,label,title,body):
+                    w.show(page);w.update()
+                    next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")==label).invoke();w.update()
+                    dialog=next(v for v in w.winfo_children() if isinstance(v,tk.Toplevel))
+                    entries=[v for v in descendants(dialog) if isinstance(v,ttk.Entry) and not isinstance(v,ttk.Combobox)]
+                    entries[1 if page=="timeline" else 0].insert(0,title)
+                    next(v for v in descendants(dialog) if isinstance(v,tk.Text)).insert("1.0",body)
+                    next(v for v in descendants(dialog) if isinstance(v,ttk.Button) and v.cget("text")=="저장").invoke();w.update()
+                fill_story("timeline","사건 추가","나의 사건","공유할 이야기")
+                fill_story("philosophy","철학 추가","나의 철학","비공개 철학")
+                fill_story("journey","목표 추가","나의 목표","도전")
+                with patch("app.messagebox.askyesno",return_value=True):
+                    next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="목표 완료").invoke();w.update()
+                self.assertEqual(story.load(w.store)["goals"][0]["progress"],100)
+                self.assertEqual(len(story.timeline(w.store)),2)
+                w.show("proof");w.update()
+                export=next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="HTML 저장")
+                self.assertTrue(export.instate(["disabled"]))
+                box=next(v for v in descendants(w.content) if isinstance(v,tk.Listbox))
+                idx=next(i for i in range(box.size()) if "나의 사건" in box.get(i))
+                box.selection_set(idx);box.event_generate("<<ListboxSelect>>");w.update()
+                self.assertFalse(export.instate(["disabled"]))
+                with tempfile.TemporaryDirectory() as temp:
+                    path=Path(temp)/"portfolio.html"
+                    with patch("app.messagebox.askyesno",return_value=True),patch("app.filedialog.asksaveasfilename",return_value=str(path)):
+                        export.invoke();w.update()
+                    html=path.read_text(encoding="utf-8")
+                    self.assertIn("공유할 이야기",html);self.assertNotIn("비공개 철학",html)
+                next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="선택 모두 해제").invoke();w.update()
+                self.assertTrue(export.instate(["disabled"]))
                 self.assertFalse(errors,errors)
                 from datetime import date,timedelta
                 w.day=(date.fromisoformat(w.day)+timedelta(days=7)).isoformat()
