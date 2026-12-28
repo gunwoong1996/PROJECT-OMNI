@@ -61,6 +61,12 @@ begin
       or coalesce(p_snapshot->'settings'->>'life_v1','')='') then
     return jsonb_build_object('ok',false,'revision',r.revision);
   end if;
+  -- v5.5: protect the skill tree and achievement journal from older clients.
+  if (r.snapshot->'settings' ? 'life_expansion_v1') and
+     (jsonb_typeof(p_snapshot->'settings'->'life_expansion_v1') is distinct from 'string'
+      or coalesce(p_snapshot->'settings'->>'life_expansion_v1','')='') then
+    return jsonb_build_object('ok',false,'revision',r.revision);
+  end if;
   update omni_private.omni_state set snapshot=p_snapshot,revision=revision+1,updated_at=clock_timestamp(),
     writer_until=clock_timestamp()+interval '90 seconds',
     generation_owner=case when p_finish_generation and generation_owner=p_writer then null else generation_owner end,

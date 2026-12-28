@@ -13,7 +13,7 @@ from omni import core, ai, chatgpt, local_ai, provider, updater, __version__
 from omni.art import room_image, galaxy
 from omni import knowledge_art, collectible_art, weather, knowledge, sources
 from PIL import ImageTk
-from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation
+from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion
 from omni.cloud_ui import CloudUI
 
 FONT="Malgun Gothic"
@@ -31,9 +31,7 @@ NAV_ITEMS=[("home","⌂","나의 방"),("profile","♙","나의 인물도감"),(
     ("gift","◇","별빛 우편함"),("collection","▦","소장품 전시장"),("honor","✦","명예의 전당"),
     ("notes","✎","생각 기록"),("philosophy","▤","나의 철학"),("timeline","✧","인생 연대기"),
     ("proof","◇","나를 증명하기"),("settings","⚙","설정")]
-FUTURE={"skills":("인생 스킬트리","현실에서 쌓은 능력과 학습 기록을 연결하는 성장 지도","v5.6"),
-    "journey":("미지의 여정","단기·장기 목표와 버킷리스트를 기록하는 모험 지도","v5.8"),
-    "honor":("명예의 전당","업적, 성취, 자격증과 인증 자료를 전시하는 공간","v5.6"),
+FUTURE={"journey":("미지의 여정","단기·장기 목표와 버킷리스트를 기록하는 모험 지도","v5.8"),
     "philosophy":("나의 철학","가치관과 신념의 변화 기록","v5.7"),
     "timeline":("인생 연대기","삶의 중요한 사건을 시간순으로 기록","v5.7"),
     "proof":("나를 증명하기","선택한 기록만 타인에게 보여주는 공개용 인생 프로필","v6.0")}
@@ -134,11 +132,12 @@ class Omni(tk.Tk,CloudUI):
         def switch():
             self.store.set("nav_mode","free" if grouped else "grouped");self.refresh_nav()
         mode=self.label(self.nav,"그룹형  ⇄  자유 순서" if grouped else "자유 순서  ⇄  그룹형",9,True,bg="#29374B",fg="#E6C898",cursor="hand2",pady=5)
-        mode.pack(fill="x",pady=(0,4));mode.bind("<Button-1>",lambda e:switch())
+        mode.bind("<Button-1>",lambda e:switch());self.nav_mode_button=mode
         mode.configure(takefocus=True);mode.bind("<Return>",lambda e:switch())
         self.label(self.nav,"PROJECT : OMNI  v."+__version__,9,bg=NAV,fg="#8E9BAD").pack(side="bottom",anchor="w")
         self.label(self.nav,textvariable=self.cloud_mode_var,size=9,bg=NAV,fg="#C8D1DF",wraplength=184,justify="left").pack(side="bottom",anchor="w",pady=(2,0))
         self.label(self.nav,"끌어서 정렬 · 스크롤",8,bg=NAV,fg="#8E9BAD").pack(side="bottom",anchor="w",pady=3)
+        mode.pack(side="bottom",fill="x",pady=(4,3))
         outer=tk.Frame(self.nav,bg=NAV);outer.pack(fill="both",expand=True)
         canvas=tk.Canvas(outer,bg=NAV,bd=0,highlightthickness=0);canvas.pack(side="left",fill="both",expand=True)
         self.nav_canvas=canvas
@@ -441,8 +440,7 @@ class Omni(tk.Tk,CloudUI):
         t.configure(state="disabled")
         self.label(right,"비공개 · 계정 기록 / 로컬 모드는 이 PC",9,fg=MUTED,wraplength=270,justify="left").pack(anchor="w",pady=(4,0))
     def edit_life_profile(self):
-        win=tk.Toplevel(self);win.title("나의 인물도감 수정");win.transient(self);win.geometry("540x540");win.grab_set()
-        f=ttk.Frame(win,padding=14);f.pack(fill="both",expand=True)
+        win,f,actions=self.form_dialog("나의 인물도감 수정",540,560)
         values=life.load(self.store)["profile"];inputs={}
         for key,label,limit in life.FIELDS:
             ttk.Label(f,text=f"{label} ({limit}자)").pack(anchor="w",pady=(5,2))
@@ -455,7 +453,6 @@ class Omni(tk.Tk,CloudUI):
             try:life.save_profile(self.store,{key:(val.get("1.0","end-1c") if isinstance(val,tk.Text) else val.get()) for key,val in inputs.items()})
             except (ValueError,sqlite3.Error) as exc:messagebox.showwarning("인물도감",str(exc),parent=win);return
             win.destroy();self.show("profile");self.status.set("인물도감 저장 완료")
-        actions=ttk.Frame(f);actions.pack(fill="x",pady=12)
         self.button(actions,"저장",save_profile,True).pack(side="right")
         self.button(actions,"취소",win.destroy).pack(side="right",padx=5)
     def view_activity(self):
@@ -529,9 +526,181 @@ class Omni(tk.Tk,CloudUI):
         can.bind("<Configure>",draw_calendar)
         tree.bind("<Double-1>",lambda e:edit())
         populate()
+    def view_skills(self):
+        self.heading("인생 스킬트리","직접 설정한 스킬과 현실 활동을 연결해 성장 과정을 기록합니다.")
+        rows=life_expansion.load(self.store)["skills"];activities=life.summary(self.store,self.day)["rows"]
+        computed={r["id"]:life_expansion.progress(r,activities) for r in rows}
+        bar=self.card(self.content,rounded=True,padx=10,pady=8);bar.pack(fill="x",pady=(0,8))
+        self.button(bar,"스킬 추가",self.edit_skill,True).pack(side="right")
+        self.label(bar,f"등록 스킬 {len(rows)}개   ·   목표 달성 {sum(p['percent']>=100 for p in computed.values())}개",12,True).pack(side="left")
+        split=tk.Frame(self.content,bg=BG);split.pack(fill="both",expand=True)
+        left=self.card(split,rounded=True,padx=8,pady=8);left.pack(side="left",fill="both",expand=True,padx=(0,8))
+        right=self.card(split,rounded=True,padx=12,pady=10);right.pack(side="right",fill="both",expand=True);right.configure(width=330);right.pack_propagate(False)
+        self.label(left,"성장 분기",12,True,fg=ACC).pack(anchor="w",pady=(0,5))
+        self.label(left,"분야별 스킬을 선택해 보세요",9,fg=MUTED).pack(anchor="w",pady=(0,5))
+        holder=tk.Frame(left,bg=PAPER);holder.pack(fill="both",expand=True)
+        tree=ttk.Treeview(holder,columns=("level","time"),show="tree headings",selectmode="browse")
+        tree.heading("#0",text="스킬");tree.heading("level",text="Lv.");tree.heading("time",text="시간")
+        tree.column("#0",width=155,minwidth=100,stretch=True);tree.column("level",width=42,minwidth=40,stretch=False,anchor="center");tree.column("time",width=78,minwidth=60,stretch=False,anchor="center")
+        sb=ttk.Scrollbar(holder,command=tree.yview);sb.pack(side="right",fill="y");tree.configure(yscrollcommand=sb.set);tree.pack(fill="both",expand=True)
+        by_id={r["id"]:r for r in rows}
+        for i,cat in enumerate(life_expansion.SKILL_CATEGORIES):
+            relevant=[r for r in rows if r["category"]==cat]
+            if not relevant:continue
+            branch=tree.insert("","end",iid="branch"+str(i),text=cat,open=True,image=ui_theme.icon(self,"skills",ACC,16))
+            for r in relevant:
+                p=computed[r["id"]];tree.insert(branch,"end",iid=r["id"],text=r["name"],values=(p["level"],f"{p['minutes']/60:.1f}h"))
+        def display(r=None):
+            for child in right.winfo_children():child.destroy()
+            if r is None:
+                self.label(right,"첫 번째 스킬을 등록해 보세요",13,True,wraplength=280,justify="left").pack(anchor="w")
+                self.label(right,"예: 러닝 · 운동 · 제목에 ‘러닝’ · 목표 600분. 기존 활동 기록과 앞으로 추가할 기록이 자동으로 계산됩니다.",10,fg=MUTED,wraplength=285,justify="left").pack(anchor="w",pady=10)
+                self.button(right,"스킬 추가",self.edit_skill,True).pack(anchor="w");return
+            self._skill_selected=r["id"];p=computed[r["id"]]
+            actions=tk.Frame(right,bg=PAPER);actions.pack(fill="x",pady=(0,7))
+            self.button(actions,"수정",lambda:self.edit_skill(r),True).pack(side="left",fill="x",expand=True,padx=(0,4))
+            def remove():
+                if messagebox.askyesno("스킬 삭제","스킬만 삭제할까요? 연결된 활동 기록은 유지됩니다.",parent=self):
+                    life_expansion.delete(self.store,"skills",r["id"]);self._skill_selected=None;self.show("skills")
+            self.button(actions,"삭제",remove).pack(side="left",fill="x",expand=True)
+            self.label(right,r["name"],17,True,wraplength=285,justify="left").pack(anchor="w")
+            self.label(right,f"Lv. {p['level']:02}  ·  {p['minutes']/60:.1f}시간",14,True,fg=ACC).pack(anchor="w")
+            self.label(right,f"목표 {r['goal_minutes']:,}분 · 누적 {p['minutes']:,}분",9,fg=MUTED).pack(anchor="w")
+            rpg_ui.PixelMeter(right,p["percent"],PAPER,ACC,SOFT,ui_theme.mix(ACC,"#ffffff",.35)).pack(fill="x",pady=(4,5))
+            self.label(right,f"연결 활동 {p['count']}개 · {p['days']}일",10,True).pack(anchor="w")
+            detail=tk.Frame(right,bg=PAPER);detail.pack(fill="both",expand=True)
+            t=tk.Text(detail,width=1,height=1,wrap="word",bg=PAPER,fg=INK,font=(FONT,10),bd=0,padx=3,pady=3)
+            scroll=ttk.Scrollbar(detail,command=t.yview);scroll.pack(side="right",fill="y");t.configure(yscrollcommand=scroll.set);t.pack(fill="both",expand=True)
+            t.insert("end",f"분야: {r['category']}\n제목 검색어: {r['keyword']}\n\n{r['note']}\n\n최근 연결 기록\n")
+            for a in p["rows"][:30]:t.insert("end",f"{a['day']} · {a['title']} · {a['minutes']}분\n")
+            if not p["rows"]:t.insert("end","아직 일치하는 활동 기록이 없습니다.\n")
+            t.insert("end","\n10시간마다 스킬 레벨 +1. 자기 기록을 기준으로 하며 능력 인증이 아닙니다. 중복 검색어는 같은 활동을 여러 스킬에 포함할 수 있습니다.");t.configure(state="disabled")
+        def selected(e=None):
+            sel=tree.selection()
+            if sel and sel[0] in by_id:display(by_id[sel[0]])
+        tree.bind("<<TreeviewSelect>>",selected)
+        if rows:
+            ident=getattr(self,"_skill_selected",None);ident=ident if ident in by_id else rows[0]["id"];tree.selection_set(ident);tree.see(ident);display(by_id[ident])
+        else:display()
+    def edit_skill(self,record=None):
+        r=record or {};win,f,row=self.form_dialog("스킬 수정" if record else "스킬 추가",490,520)
+        values={k:tk.StringVar(value=str(r.get(k,default))) for k,default in (("name",""),("category","전체"),("keyword",""),("goal_minutes",600))}
+        for key,label in (("name","스킬 이름"),("category","연결할 활동 분야"),("keyword","활동 제목에 포함될 검색어"),("goal_minutes","누적 목표 시간 (분)")):
+            ttk.Label(f,text=label).pack(anchor="w",pady=(5,2))
+            if key=="category":ttk.Combobox(f,textvariable=values[key],values=life_expansion.SKILL_CATEGORIES,state="readonly").pack(fill="x")
+            else:ttk.Entry(f,textvariable=values[key]).pack(fill="x")
+        ttk.Label(f,text="메모 (선택, 500자)").pack(anchor="w",pady=(6,2))
+        note=tk.Text(f,height=4,wrap="word",font=(FONT,10),bg=PAPER,fg=INK);note.insert("1.0",r.get("note",""));note.pack(fill="x")
+        ttk.Label(f,text="예: Python / 공부 / Python / 600분. 제목에 검색어가 포함되는 활동의 시간을 계산합니다.",wraplength=410).pack(anchor="w",pady=7)
+        def save():
+            try:item=life_expansion.put_skill(self.store,**{k:v.get() for k,v in values.items()},note=note.get("1.0","end-1c"),ident=r.get("id"))
+            except (ValueError,sqlite3.Error) as exc:messagebox.showwarning("스킬 기록",str(exc),parent=win);return
+            self._skill_selected=item["id"];win.destroy();self.show("skills");self.status.set("스킬 저장 완료")
+        self.button(row,"저장",save,True).pack(side="right");self.button(row,"취소",win.destroy).pack(side="right",padx=4)
+    def view_honor(self):
+        self.heading("명예의 전당","현실에서 이룬 성취와 OMNI의 성장 배지 · 개인 기록 공간")
+        rows=sorted(life_expansion.load(self.store)["honors"],key=lambda r:r["day"],reverse=True)
+        milestones=life_expansion.milestone_rows(self.store,self.day)
+        top=self.card(self.content,rounded=True,padx=10,pady=8);top.pack(fill="x",pady=(0,8))
+        self.button(top,"업적 추가",self.edit_honor,True).pack(side="right")
+        mode=getattr(self,"_honor_mode","records")
+        def select(value):self._honor_mode=value;self.show("honor")
+        self.button(top,f"성장 배지 {sum(m['achieved'] for m in milestones)}/{len(milestones)}",lambda:select("badges"),mode=="badges").pack(side="left",padx=(0,4))
+        self.button(top,f"나의 업적 {len(rows)}개",lambda:select("records"),mode=="records").pack(side="left")
+        if mode=="badges":
+            grid=self.card(self.content,padx=8,pady=8);grid.pack(fill="both",expand=True)
+            self.label(grid,"달성 기준 · 현재 누적 실적에 따른 상태 (인증 아님)",10,fg=MUTED).pack(anchor="w",pady=(0,4))
+            holder=tk.Frame(grid,bg=PAPER);holder.pack(fill="both",expand=True)
+            tree=ttk.Treeview(holder,columns=("criterion","status"),show="tree headings")
+            tree.heading("#0",text="성장 배지");tree.heading("criterion",text="달성 기준 / 현재");tree.heading("status",text="상태")
+            tree.column("#0",width=200);tree.column("criterion",width=210);tree.column("status",width=80,anchor="center")
+            sb=ttk.Scrollbar(holder,command=tree.yview);sb.pack(side="right",fill="y");tree.configure(yscrollcommand=sb.set);tree.pack(fill="both",expand=True)
+            for m in milestones:
+                tree.insert("","end",text=m["title"],image=ui_theme.icon(self,"honor",ACC if m["achieved"] else MUTED,16),values=(f"{m['unit']} {m['value']:g} / {m['target']:g}","달성" if m["achieved"] else "진행 중"))
+            return
+        split=tk.Frame(self.content,bg=BG);split.pack(fill="both",expand=True)
+        left=self.card(split,rounded=True,padx=8,pady=8);left.pack(side="left",fill="both",expand=True,padx=(0,8))
+        right=self.card(split,rounded=True,padx=10,pady=8);right.pack(side="right",fill="both",expand=True);right.configure(width=345);right.pack_propagate(False)
+        self.label(left,"현실 업적",12,True,fg=ACC).pack(anchor="w",pady=(0,6))
+        holder=tk.Frame(left,bg=PAPER);holder.pack(fill="both",expand=True)
+        tree=ttk.Treeview(holder,columns=("day",),show="tree headings",selectmode="browse")
+        tree.heading("#0",text="업적 / 분야");tree.heading("day",text="달성일")
+        tree.column("#0",width=175,minwidth=110);tree.column("day",width=103,minwidth=95,stretch=False,anchor="center")
+        sb=ttk.Scrollbar(holder,command=tree.yview);sb.pack(side="right",fill="y");tree.configure(yscrollcommand=sb.set);tree.pack(fill="both",expand=True)
+        by_id={r["id"]:r for r in rows}
+        for r in rows:tree.insert("","end",iid=r["id"],text=f"{r['title']} · {r['category']}",image=ui_theme.icon(self,"honor",ACC,16),values=(r["day"],))
+        def display(r=None):
+            for child in right.winfo_children():child.destroy()
+            if r is None:
+                self.label(right,"첫 업적을 전시해 보세요",13,True,wraplength=295).pack(anchor="w")
+                self.label(right,"마라톤 완주, 자격증, 프로젝트, 직장 성취 등을 직접 기록할 수 있습니다.",10,fg=MUTED,wraplength=295,justify="left").pack(anchor="w",pady=8)
+                self.button(right,"업적 추가",self.edit_honor,True).pack(anchor="w");return
+            self._honor_selected=r["id"]
+            actions=tk.Frame(right,bg=PAPER);actions.pack(fill="x",pady=(0,5))
+            self.button(actions,"수정",lambda:self.edit_honor(r),True).pack(side="left",fill="x",expand=True,padx=(0,4))
+            def remove():
+                if messagebox.askyesno("업적 삭제","이 업적을 삭제할까요?",parent=self):
+                    life_expansion.delete(self.store,"honors",r["id"]);record_images.remove(self.store,"honor",r);self._honor_selected=None;self.show("honor")
+            self.button(actions,"삭제",remove).pack(side="left",fill="x",expand=True)
+            self.label(right,r["title"],14,True,wraplength=310,justify="left").pack(anchor="w")
+            self.label(right,r["day"]+" · "+r["category"]+" · 자기 기록",9,fg=MUTED).pack(anchor="w",pady=(2,4))
+            pic=record_images.load(self.store,"honor",r,(192,104))
+            photo=ImageTk.PhotoImage(pic if pic is not None else rpg_ui.emblem(2),master=right)
+            detail=tk.Frame(right,bg=PAPER);detail.pack(fill="both",expand=True)
+            t=tk.Text(detail,width=1,height=1,wrap="word",bg=PAPER,fg=INK,font=(FONT,10),bd=0,padx=4,pady=4)
+            sb=ttk.Scrollbar(detail,command=t.yview);sb.pack(side="right",fill="y");t.configure(yscrollcommand=sb.set);t.pack(fill="both",expand=True)
+            t._honor_photo=photo;t.image_create("end",image=photo)
+            t.insert("end","\n"+("사용자 선택 사진 · 이 PC에만 저장" if pic is not None else "OMNI 기념 문장 · 사진 아님")+"\n")
+            def link(label,tag,func):
+                t.insert("end",label,tag);t.tag_configure(tag,foreground=ACC,underline=True);t.tag_bind(tag,"<Button-1>",lambda e:func())
+            link("증빙 사진 선택","photo_select",lambda:self.choose_record_image("honor",r,lambda:self.show("honor")))
+            if pic is not None:
+                t.insert("end","   ");link("사진 제거","photo_remove",lambda:self.reset_record_image("honor",r,lambda:self.show("honor")))
+            if r["evidence"]:
+                t.insert("end","\n");link("증빙 링크 열기","evidence",lambda:webbrowser.open(r["evidence"]))
+                t.insert("end"," (사용자 등록, 미검증)")
+            t.insert("end","\n\n"+(r["body"] or "설명을 추가할 수 있습니다.")+"\n\n비공개 기록입니다. 증빙 자료의 사실 여부를 자동으로 검증하지 않습니다.");t.configure(state="disabled")
+        def selection(e=None):
+            sel=tree.selection()
+            if sel and sel[0] in by_id:display(by_id[sel[0]])
+        tree.bind("<<TreeviewSelect>>",selection)
+        if rows:
+            ident=getattr(self,"_honor_selected",None);ident=ident if ident in by_id else rows[0]["id"];tree.selection_set(ident);tree.see(ident);display(by_id[ident])
+        else:display()
+    def edit_honor(self,record=None):
+        r=record or {};win,f,row=self.form_dialog("업적 수정" if record else "업적 추가",520,560)
+        values={k:tk.StringVar(value=str(r.get(k,default))) for k,default in (("day",self.day),("title",""),("category","운동"),("evidence",""))}
+        for key,label in (("day","달성일 (YYYY-MM-DD)"),("title","업적 이름"),("category","분야"),("evidence","증빙 링크 (선택, http/https)")):
+            ttk.Label(f,text=label).pack(anchor="w",pady=(5,2))
+            if key=="category":ttk.Combobox(f,textvariable=values[key],values=life_expansion.ACHIEVEMENT_CATEGORIES,state="readonly").pack(fill="x")
+            else:ttk.Entry(f,textvariable=values[key]).pack(fill="x")
+        ttk.Label(f,text="업적 설명 / 나의 이야기 (1500자)").pack(anchor="w",pady=(6,2))
+        body=tk.Text(f,height=5,wrap="word",font=(FONT,10),bg=PAPER,fg=INK);body.insert("1.0",r.get("body",""));body.pack(fill="x")
+        ttk.Label(f,text="저장 후 증빙 사진을 선택할 수 있습니다. 사진은 이 PC, 입력한 내용과 링크는 계정에 저장됩니다.",wraplength=440).pack(anchor="w",pady=5)
+        def save():
+            try:item=life_expansion.put_honor(self.store,**{k:v.get() for k,v in values.items()},body=body.get("1.0","end-1c"),today=self.day,ident=r.get("id"))
+            except (ValueError,sqlite3.Error) as exc:messagebox.showwarning("업적 기록",str(exc),parent=win);return
+            self._honor_selected=item["id"];self._honor_mode="records";win.destroy();self.show("honor");self.status.set("업적 저장 완료")
+        self.button(row,"저장",save,True).pack(side="right");self.button(row,"취소",win.destroy).pack(side="right",padx=4)
+    def form_dialog(self,title,width=500,height=540):
+        win=tk.Toplevel(self);win.title(title);win.transient(self)
+        height=min(height,max(390,self.winfo_screenheight()-110))
+        win.geometry(f"{width}x{height}");win.minsize(min(width,430),390);win.grab_set()
+        root=ttk.Frame(win,padding=12);root.pack(fill="both",expand=True)
+        actions=ttk.Frame(root);actions.pack(side="bottom",fill="x",pady=(8,0))
+        viewport=tk.Frame(root,bg=PAPER);viewport.pack(fill="both",expand=True)
+        canvas=tk.Canvas(viewport,bg=PAPER,highlightthickness=0,bd=0);canvas.pack(side="left",fill="both",expand=True)
+        bar=ttk.Scrollbar(viewport,command=canvas.yview);bar.pack(side="right",fill="y");canvas.configure(yscrollcommand=bar.set)
+        form=ttk.Frame(canvas,padding=(2,2,8,2));wid=canvas.create_window(0,0,window=form,anchor="nw")
+        form.bind("<Configure>",lambda e:canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>",lambda e:canvas.itemconfigure(wid,width=e.width))
+        def wheel(e):
+            canvas.yview_scroll(-1 if e.delta>0 else 1,"units");return "break"
+        form.bind("<MouseWheel>",wheel);canvas.bind("<MouseWheel>",wheel)
+        win._omni_form_canvas=canvas;win._omni_form_actions=actions
+        return win,form,actions
     def edit_activity(self,record=None):
-        win=tk.Toplevel(self);win.title("활동 수정" if record else "활동 추가");win.transient(self);win.geometry("470x450");win.grab_set()
-        f=ttk.Frame(win,padding=14);f.pack(fill="both",expand=True)
+        win,f,row=self.form_dialog("활동 수정" if record else "활동 추가",480,550)
         record=record or {};default_day=getattr(self,"_activity_day","전체")
         if default_day=="전체" or default_day>self.day:default_day=self.day
         data={key:tk.StringVar(value=str(record.get(key,default))) for key,default in (("day",default_day),("category","운동"),("title",""),("minutes",""),("km",""))}
@@ -546,7 +715,6 @@ class Omni(tk.Tk,CloudUI):
             except (ValueError,sqlite3.Error) as exc:messagebox.showwarning("활동 기록",str(exc),parent=win);return
             self._activity_day=r["day"];self._activity_category="전체"
             win.destroy();self.show("activity");self.status.set("현실 활동 저장 완료")
-        row=ttk.Frame(f);row.pack(fill="x",pady=10)
         self.button(row,"저장",save,True).pack(side="right");self.button(row,"취소",win.destroy).pack(side="right",padx=4)
     def choose_record_image(self,kind,record,refresh):
         path=filedialog.askopenfilename(parent=self,title="기록에 사용할 이미지 선택",

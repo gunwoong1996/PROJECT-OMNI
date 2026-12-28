@@ -8,7 +8,7 @@ from datetime import date,timedelta
 from PIL import ImageGrab
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import app
-from omni import core,life
+from omni import core,life,life_expansion
 
 def main():
     out=Path("ui-preview");out.mkdir(exist_ok=True)
@@ -55,6 +55,18 @@ def main():
             snap("home-day","home","낮")
             snap("profile","profile")
             snap("activity","activity","낮")
+            w.edit_activity();w.update();dialog=next(v for v in w.winfo_children() if isinstance(v,app.tk.Toplevel))
+            dialog.geometry("470x450+20+20");w.update();time.sleep(.15);w.update()
+            x,y=dialog.winfo_rootx(),dialog.winfo_rooty();ImageGrab.grab(bbox=(x,y,x+dialog.winfo_width(),y+dialog.winfo_height())).save(out/"activity-dialog.png")
+            dialog.destroy()
+            life_expansion.put_skill(s,"러닝","운동","러닝",1200,"현실 활동과 연동된 예시")
+            life_expansion.put_skill(s,"Python","공부","Python",600,"개발 역량 기록")
+            life_expansion.put_honor(s,day,"첫 마라톤 완주","운동","화면 검증용 예시 업적입니다.","",day)
+            life_expansion.put_honor(s,day,"개인 프로젝트 완성","개발·프로젝트","화면 검증용 예시 업적입니다.","",day)
+            snap("skills","skills")
+            snap("honor","honor")
+            w._honor_mode="badges";snap("honor-badges","honor","낮");w._honor_mode="records"
+
             w.library_selected=s.rows("SELECT id FROM knowledge ORDER BY id LIMIT 1 OFFSET 1")[0][0]
             snap("codex","library")
             snap("collection","collection")

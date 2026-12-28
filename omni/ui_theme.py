@@ -54,7 +54,11 @@ def line_icon(name,color,size=18):
         circle((8,3,16,11));d.rounded_rectangle((12,39,60,65),radius=10,outline=color,width=5)
     elif name=="activity":
         rect((3,5,21,21),2);line([(3,9),(21,9)]);line([(7,2),(7,7)]);line([(17,2),(17,7)]);line([(7,15),(10,18),(17,12)])
-    elif name in ("skills","journey","honor","philosophy","timeline","proof"):
+    elif name=="skills":
+        circle((9,2,15,8));circle((2,16,8,22));circle((16,16,22,22));line([(12,8),(12,12),(5,12),(5,16)]);line([(12,12),(19,12),(19,16)])
+    elif name=="honor":
+        line([(7,3),(17,3),(17,9),(15,13),(9,13),(7,9),(7,3)]);line([(7,5),(3,5),(3,9),(7,11)]);line([(17,5),(21,5),(21,9),(17,11)]);line([(12,13),(12,19),(7,21),(17,21),(12,19)])
+    elif name in ("journey","philosophy","timeline","proof"):
         rect((6,3,18,21),2);line([(8,8),(16,8)]);line([(8,13),(16,13)]);line([(8,17),(13,17)])
     elif name=="growth":
         line([(3,20),(8,15),(12,17),(20,6)]);line([(14,6),(20,6),(20,12)])

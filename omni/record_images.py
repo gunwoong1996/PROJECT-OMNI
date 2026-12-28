@@ -8,6 +8,7 @@ from pathlib import Path
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 def key(kind,record):
+    if kind=="honor":return f"record_image:honor:{record['id']}"
     if kind not in ("knowledge","gift"):raise ValueError("invalid record kind")
     ident=record["id"] if kind=="knowledge" else record["day"]
     title_hash=hashlib.sha256(record["title"].encode()).hexdigest()[:20]

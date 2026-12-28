@@ -37,6 +37,7 @@ class GameUiTests(unittest.TestCase):
                 from omni import navigation,life
                 self.assertEqual(navigation.mode(w.store),"grouped")
                 self.assertIn("real",w.nav_headers)
+                self.assertGreater(w.nav_mode_button.winfo_rooty(),w.nav_headers["settings"].winfo_rooty())
                 self.assertNotIn("collection",w.nav_widgets)
                 # Exercise grouped navigation then keep free ordering for legacy drag regression.
                 w.show("collection");w.update()
@@ -222,6 +223,11 @@ class GameUiTests(unittest.TestCase):
                 self.assertGreater(w.footer.winfo_height(),12)
                 next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="활동 추가").invoke();w.update()
                 dialog=next(v for v in w.winfo_children() if isinstance(v,tk.Toplevel))
+                dialog.geometry("470x450");w.update()
+                for label in ("저장","취소"):
+                    btn=next(v for v in descendants(dialog) if isinstance(v,ttk.Button) and v.cget("text")==label)
+                    self.assertGreaterEqual(btn.winfo_height(),btn.winfo_reqheight())
+                    self.assertLessEqual(btn.winfo_rooty()+btn.winfo_height(),dialog.winfo_rooty()+dialog.winfo_height())
                 entries=[v for v in descendants(dialog) if isinstance(v,ttk.Entry) and not isinstance(v,ttk.Combobox)]
                 entries[1].insert(0,"러닝");entries[2].insert(0,"60");entries[3].insert(0,"10")
                 next(v for v in descendants(dialog) if isinstance(v,ttk.Button) and v.cget("text")=="저장").invoke();w.update()
@@ -237,6 +243,44 @@ class GameUiTests(unittest.TestCase):
                 with patch("app.messagebox.askyesno",return_value=True):
                     next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="삭제").invoke()
                 self.assertFalse(life.load(w.store)["activities"])
+                from omni import life_expansion as ex
+                life.put_activity(w.store,w.day,"운동","러닝",60,10,"",w.day)
+                w.show("skills");w.update()
+                next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="스킬 추가").invoke();w.update()
+                dialog=next(v for v in w.winfo_children() if isinstance(v,tk.Toplevel))
+                entries=[v for v in descendants(dialog) if isinstance(v,ttk.Entry) and not isinstance(v,ttk.Combobox)]
+                entries[0].insert(0,"러닝");entries[1].insert(0,"러닝")
+                next(v for v in descendants(dialog) if isinstance(v,ttk.Button) and v.cget("text")=="저장").invoke();w.update()
+                skill=ex.load(w.store)["skills"][0]
+                self.assertEqual(ex.progress(skill,life.summary(w.store,w.day)["rows"])["minutes"],60)
+                next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="수정").invoke();w.update()
+                dialog=next(v for v in w.winfo_children() if isinstance(v,tk.Toplevel))
+                entries=[v for v in descendants(dialog) if isinstance(v,ttk.Entry) and not isinstance(v,ttk.Combobox)]
+                entries[2].delete(0,"end");entries[2].insert(0,"120")
+                next(v for v in descendants(dialog) if isinstance(v,ttk.Button) and v.cget("text")=="저장").invoke();w.update()
+                self.assertEqual(ex.load(w.store)["skills"][0]["goal_minutes"],120)
+                with patch("app.messagebox.askyesno",return_value=True):
+                    next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="삭제").invoke()
+                w.update();self.assertFalse(ex.load(w.store)["skills"]);self.assertEqual(len(life.load(w.store)["activities"]),1)
+                w.show("honor");w.update()
+                next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="업적 추가").invoke();w.update()
+                dialog=next(v for v in w.winfo_children() if isinstance(v,tk.Toplevel))
+                entries=[v for v in descendants(dialog) if isinstance(v,ttk.Entry) and not isinstance(v,ttk.Combobox)]
+                entries[1].insert(0,"마라톤 완주")
+                next(v for v in descendants(dialog) if isinstance(v,ttk.Button) and v.cget("text")=="저장").invoke();w.update()
+                self.assertEqual(ex.load(w.store)["honors"][0]["title"],"마라톤 완주")
+                next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="수정").invoke();w.update()
+                dialog=next(v for v in w.winfo_children() if isinstance(v,tk.Toplevel))
+                entries=[v for v in descendants(dialog) if isinstance(v,ttk.Entry) and not isinstance(v,ttk.Combobox)]
+                entries[1].delete(0,"end");entries[1].insert(0,"완주 기록")
+                next(v for v in descendants(dialog) if isinstance(v,ttk.Button) and v.cget("text")=="저장").invoke();w.update()
+                self.assertEqual(ex.load(w.store)["honors"][0]["title"],"완주 기록")
+                next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and "성장 배지" in v.cget("text")).invoke();w.update()
+                tree=next(v for v in descendants(w.content) if isinstance(v,ttk.Treeview));self.assertEqual(len(tree.get_children()),10)
+                next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and "나의 업적" in v.cget("text")).invoke();w.update()
+                with patch("app.messagebox.askyesno",return_value=True):
+                    next(v for v in descendants(w.content) if isinstance(v,ttk.Button) and v.cget("text")=="삭제").invoke()
+                w.update();self.assertFalse(ex.load(w.store)["honors"])
                 for target in app.FUTURE:
                     w.show(target);w.update()
                     self.assertTrue(any(isinstance(v,tk.Label) and "개발 예정" in v.cget("text") for v in descendants(w.content)))
