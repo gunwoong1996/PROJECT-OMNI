@@ -32,47 +32,80 @@ def room_panel(atlas,phase,season="여름"):
         panel.alpha_composite(dog,DOG_POSITION)
     return panel
 
+ROOM_HOTSPOTS=((.36,.67,"책상","learn"),(.76,.42,"망원경","map"),(.16,.37,"책장","library"),(.88,.66,"진열장","collection"),(.79,.83,"선물","gift"))
+HOT_RADIUS=12
+
+def room_hotspot_at(hotspots,x,y):
+    """Hit-test fixed marker bounds, independently of Tk's current canvas item."""
+    candidates=[(abs(x-hx)**2+abs(y-hy)**2,target)
+                for target,(hx,hy) in hotspots.items()
+                if abs(x-hx)<=HOT_RADIUS and abs(y-hy)<=HOT_RADIUS]
+    return min(candidates)[1] if candidates else None
+
 def room_image(canvas,phase,has_gift,callback,season="여름"):
-    """Crop original authored atlas into a panel for display, never distort it."""
+    """Keep the original aspect ratio; use stable canvas-level pointer events."""
     source=BASE/"room_atlas.webp"
+    # Clear only our widget-level bindings when redrawing or using fallback art.
+    for event,func_id in getattr(canvas,"_omni_room_bindings",{}).items():
+        canvas.unbind(event,func_id)
+    canvas._omni_room_bindings={}
+    canvas.configure(cursor="")
+    canvas._omni_hotspots={}
+    canvas._omni_hover=None
     if not source.is_file():
         return draw_room(canvas,phase,has_gift,callback,season)
     try:
         if not hasattr(canvas,"_omni_atlas"):
             with Image.open(source) as im:canvas._omni_atlas=im.convert("RGB")
-        atlas=canvas._omni_atlas
-        panel=room_panel(atlas,phase,season)
+        panel=room_panel(canvas._omni_atlas,phase,season)
         w,h=max(1,canvas.winfo_width()),max(1,canvas.winfo_height())
         scale=min(w/panel.width,h/panel.height)
         size=(max(1,int(panel.width*scale)),max(1,int(panel.height*scale)))
-        # Pixel artwork uses nearest-neighbor scaling to retain its texture.
-        canvas._omni_photo=ImageTk.PhotoImage(panel.resize(size,Image.Resampling.NEAREST))
+        photo=ImageTk.PhotoImage(panel.resize(size,Image.Resampling.NEAREST),master=canvas)
         canvas.delete("all")
+        canvas._omni_photo=photo
         x=(w-size[0])/2;y=(h-size[1])/2
-        canvas.create_image(x,y,image=canvas._omni_photo,anchor="nw")
-        # Stable hot spots, supplemented by the labeled shortcuts below the art.
-        for u,v,label,target in [(0.36,0.67,"책상","learn"),(0.76,0.42,"망원경","map"),(0.16,0.37,"책장","library"),(0.88,0.66,"진열장","collection"),(0.79,0.83,"선물","gift")]:
+        canvas.create_image(x,y,image=photo,anchor="nw")
+        markers={}
+        for u,v,label,target in ROOM_HOTSPOTS:
             px=x+u*size[0];py=y+v*size[1];tag="hot-"+target
-            # Pixel-like compass marker and hover label are separate Canvas overlays.
             marker=canvas.create_polygon(px-10,py-5,px-5,py-10,px+5,py-10,px+10,py-5,
                 px+10,py+5,px+5,py+10,px-5,py+10,px-10,py+5,
                 fill="#263442",outline="#edd5a3",width=2,tags=tag)
             canvas.create_polygon(px,py-6,px+2,py-2,px+6,py,px+2,py+2,px,py+6,px-2,py+2,px-6,py,px-2,py-2,fill="#f6deb1",tags=tag)
-            def enter(e,m=marker,hx=px,hy=py,name=label):
-                canvas.configure(cursor="hand2")
-                canvas.itemconfigure(m,fill="#6f5835")
-                canvas.delete("hot-tip")
-                center=max(42,min(w-42,hx))
-                yy=hy-24 if hy>38 else hy+26
-                canvas.create_rectangle(center-39,yy-11,center+39,yy+11,fill="#202637",outline="#d4b483",tags="hot-tip")
-                canvas.create_text(center,yy,text=name,fill="#ffe9b8",font=("Malgun Gothic",9,"bold"),tags="hot-tip")
-            def leave(e,m=marker):
+            markers[target]=(marker,label)
+            canvas._omni_hotspots[target]=(px,py)
+        # Allocate the tooltip only once. Never create/delete items inside hover
+        # callbacks, and never use item-level Enter/Leave (Tk can re-enter
+        # those callbacks as its current item changes under the cursor).
+        tip_bg=canvas.create_rectangle(0,0,1,1,fill="#202637",outline="#d4b483",state="hidden",tags="hot-tip")
+        tip_text=canvas.create_text(0,0,text="",fill="#ffe9b8",font=("Malgun Gothic",9,"bold"),state="hidden",tags="hot-tip")
+        def hover(target):
+            old=canvas._omni_hover
+            if target==old:return
+            canvas._omni_hover=target
+            if old in markers:canvas.itemconfigure(markers[old][0],fill="#263442")
+            if target is None:
+                canvas.itemconfigure("hot-tip",state="hidden")
                 canvas.configure(cursor="")
-                canvas.itemconfigure(m,fill="#263442")
-                canvas.delete("hot-tip")
-            canvas.tag_bind(tag,"<Button-1>",lambda e,t=target:callback(t))
-            canvas.tag_bind(tag,"<Enter>",enter)
-            canvas.tag_bind(tag,"<Leave>",leave)
+                return
+            canvas.configure(cursor="hand2")
+            mark,label=markers[target];canvas.itemconfigure(mark,fill="#6f5835")
+            hx,hy=canvas._omni_hotspots[target]
+            center=max(42,min(w-42,hx));yy=hy-25 if hy>38 else hy+26
+            canvas.coords(tip_bg,center-39,yy-11,center+39,yy+11)
+            canvas.coords(tip_text,center,yy)
+            canvas.itemconfigure(tip_text,text=label)
+            canvas.itemconfigure("hot-tip",state="normal")
+        def hit(e):return room_hotspot_at(canvas._omni_hotspots,e.x,e.y)
+        def motion(e):hover(hit(e))
+        def click(e):
+            target=hit(e)
+            if target is not None:
+                # Navigation destroys this canvas; never touch it afterward.
+                callback(target)
+                return "break"
+        canvas._omni_room_bindings={event:canvas.bind(event,handler) for event,handler in (("<Motion>",motion),("<Leave>",lambda e:hover(None)),("<Button-1>",click))}
     except (OSError,ValueError):draw_room(canvas,phase,has_gift,callback,season)
 
 PLANETS=[("#81a89d","#bcddc5"),("#bc9269","#e9bc8e"),("#6689b5","#a5c9e5"),("#a190c2","#d3bce9"),

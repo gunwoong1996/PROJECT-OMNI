@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from omni import core, rpg_ui
+from omni import core, rpg_ui, art
 
 class RpgUiTests(unittest.TestCase):
     def test_quests_and_actual_rewards(self):
@@ -31,3 +31,13 @@ class RpgUiTests(unittest.TestCase):
         self.assertEqual(rpg_ui.emblem(2).size,(48,48))
         self.assertEqual(rpg_ui.knowledge_icon("자연과학").size,(56,26))
         self.assertNotEqual(rpg_ui.particle_frame(0),rpg_ui.particle_frame(26))
+
+    def test_room_hit_testing_ignores_empty_space(self):
+        spots={"learn":(100,100),"map":(240,140)}
+        for x,y in [(100,100),(88,100),(112,112)]:
+            self.assertEqual(art.room_hotspot_at(spots,x,y),"learn")
+        self.assertIsNone(art.room_hotspot_at(spots,113,100))
+        self.assertIsNone(art.room_hotspot_at(spots,100,75))
+        self.assertIsNone(art.room_hotspot_at(spots,5,5))
+        self.assertEqual(art.room_hotspot_at(spots,240,140),"map")
+        self.assertEqual(art.room_hotspot_at({"first":(10,10),"second":(20,20)},19,19),"second")

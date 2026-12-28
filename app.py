@@ -251,7 +251,7 @@ class Omni(tk.Tk,CloudUI):
         top=tk.Frame(self.content,bg=BG);top.pack(fill="both",expand=True)
         scene=self.card(top,rounded=True);scene.pack(side="left",fill="both",expand=True,padx=(0,12))
         scene.configure(highlightthickness=1,highlightbackground=LINE)
-        art=tk.Canvas(scene,bg="#202637",highlightthickness=0,height=240)
+        art=tk.Canvas(scene,bg=PAPER,highlightthickness=0,height=240)
         art.pack(fill="both",expand=True,padx=10,pady=(10,0))
         pending=self.store.rows("SELECT 1 FROM gifts WHERE claimed=0 AND day<=?",(self.day,))
         art.bind("<Configure>",lambda e:room_image(art,self.phase,bool(pending),self.show,self.season))

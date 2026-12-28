@@ -55,6 +55,35 @@ class GameUiTests(unittest.TestCase):
                     self.assertTrue(any(isinstance(v,ttk.Button) and v.winfo_ismapped() for v in descendants(w.content)))
                     self.assertTrue(any(isinstance(v,tk.Canvas) and getattr(v,"_omni_photo",None) for v in descendants(w.content)))
                 w.phase=original_phase;w.show("home");w.update()
+                # Exercise every illustrated hotspot before any knowledge or
+                # gifts exist, and repeatedly cross the marker and tooltip edge.
+                errors=[]
+                w.report_callback_exception=lambda *args:errors.append(args)
+                for target in ("learn","map","library","collection","gift"):
+                    w.show("home");w.update_idletasks()
+                    room=next(v for v in descendants(w.content) if isinstance(v,tk.Canvas) and getattr(v,"_omni_photo",None))
+                    self.assertEqual(room.cget("bg"),room.master.cget("bg"))
+                    hx,hy=map(round,room._omni_hotspots[target])
+                    count=len(room.find_all())
+                    for _ in range(8):
+                        for dx,dy in [(0,0),(4,4),(12,0),(14,0),(0,-25),(0,0)]:
+                            room.event_generate("<Motion>",x=hx+dx,y=hy+dy)
+                        self.assertEqual(room._omni_hover,target)
+                        self.assertEqual(room.cget("cursor"),"hand2")
+                        self.assertEqual(len(room.find_all()),count)
+                        self.assertEqual(len(room.find_withtag("hot-tip")),2)
+                    room.event_generate("<Leave>")
+                    self.assertIsNone(room._omni_hover)
+                    self.assertEqual(room.cget("cursor"),"")
+                    room.event_generate("<Button-1>",x=0,y=0)
+                    self.assertEqual(w.page,"home")
+                    room.event_generate("<Motion>",x=hx,y=hy)
+                    room.event_generate("<Button-1>",x=hx,y=hy)
+                    w.update_idletasks()
+                    self.assertEqual(w.page,target)
+                    self.assertTrue(w.winfo_exists())
+                    self.assertFalse(errors,errors)
+                w.show("home");w.update()
                 items=[dict(title=f"지식 {i}",category=c,subcategory="학문",body=(f"아주 긴 지식 {i} 설명\n"*100),source="참고 자료") for i,c in enumerate(core.CATEGORIES[:3])]
                 gift=dict(title="테스트 선물",category=core.GIFT_CATEGORIES[0],body="소장품 설명\n"*100,source="참고 자료")
                 w.store.save(w.day,items,gift,growth={"mission":{"title":"10분 서재 정리","body":"책상을 정리해 집중 환경을 만들자","action":"물건 다섯 개 제자리에 놓기"},"idea":{"title":"별자리 테마","body":"새 지도 장식","action":"별자리 화면 설계"}})
