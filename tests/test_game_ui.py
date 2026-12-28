@@ -656,7 +656,7 @@ class GameUiTests(unittest.TestCase):
                         b.invoke();w.update()
                     w.show("world_map");w.update();sc=w.world_scene
                     self.assertEqual(sc.weather_kind,"snow");self.assertEqual(sc.holiday,"christmas")
-                    n=len(sc.find_all());sc.set_weather("rain");w.update();self.assertEqual(len(sc.find_all()),n)
+                    n=len(sc.find_all());w.weather_current=weather.Weather(3,61,stamp);sc.set_weather("rain");w.update();self.assertEqual(len(sc.find_all()),n)
                     self.assertEqual(sc.weather_kind,"rain")
                     button("계절 축제")
                     self.assertEqual(w.page,"festivals")
