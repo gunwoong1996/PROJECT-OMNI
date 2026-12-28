@@ -145,6 +145,7 @@ class Omni(tk.Tk,CloudUI):
             b.bind("<Leave>",lambda e,b=b,c=color:b.configure(bg=c))
         self.label(self.nav,"메뉴를 끌어 순서 변경",9,bg=NAV,fg="#8E9BAD").pack(anchor="w",pady=(4,0))
         self.label(self.nav,"PROJECT : OMNI  v."+__version__,9,bg=NAV,fg="#8E9BAD").pack(side="bottom",anchor="w")
+        self.label(self.nav,textvariable=self.cloud_mode_var,size=9,bg=NAV,fg="#C8D1DF",wraplength=184,justify="left").pack(side="bottom",anchor="w",pady=(4,0))
         self.label(self.nav,"제2의 인생",10,bg=NAV,fg="#D4B483").pack(side="bottom",anchor="w",pady=6)
     def recolor(self):
         self.apply_palette();self.styles()
@@ -189,7 +190,7 @@ class Omni(tk.Tk,CloudUI):
             except Exception:self.results.put(("weather",None))
         threading.Thread(target=work,daemon=True).start()
     def auto(self):
-        if self.cloud_pending or self.cloud_busy or (self.cloud_sync and not self.cloud_sync.active):return
+        if self.cloud_pending or self.cloud_busy or self.cloud_mode_unconfirmed or (self.cloud_sync and not self.cloud_sync.active):return
         if self.busy or self.login_busy or self.update_busy or not (self.plan_enabled or self.local_enabled) or self.day in self.attempted:return
         if not self.store.daily_count(self.day) or not self.store.rows("SELECT title FROM gifts WHERE day=? AND title IS NOT NULL",(self.day,)) or self.store.growth_missing(self.day):
             self.attempted.add(self.day); self.start("daily",self.day)

@@ -26,6 +26,13 @@ def snapshot(store):
     settings={key:store.get(key) for key in SHARED_SETTINGS if store.get(key)}
     return {"schema":SCHEMA,"settings":settings,"tables":tables}
 
+def has_personal_data(data):
+    """Ignore empty calendar/gift placeholders, but count records even if soft-deleted."""
+    tables=data["tables"]
+    return bool(any(tables[k] for k in ("knowledge","notes","growth","learned_dates","review_letters","knowledge_sources")) or
+                any(row.get("title") for row in tables["gifts"]) or
+                any(data["settings"].get(k) for k in ("nickname","nav_order")))
+
 def encoded(data):
     raw=json.dumps(data,ensure_ascii=False,sort_keys=True,separators=(",",":"),allow_nan=False).encode("utf-8")
     if len(raw)>MAX_BYTES:raise ValueError("클라우드 저장 용량 제한을 초과했습니다. 로컬 기록은 유지됩니다.")

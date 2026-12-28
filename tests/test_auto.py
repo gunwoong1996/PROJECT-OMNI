@@ -36,6 +36,9 @@ class AutoTests(unittest.TestCase):
             result=fake.results.get(timeout=3)
             self.assertEqual(result[0],"generated");self.assertTrue(run.call_args.args[4])
         fake.manual.assert_not_called()
+    def test_new_pc_does_not_auto_generate_before_mode_selection(self):
+        fake=self.fake_app();fake.cloud_pending=False;fake.cloud_busy=False;fake.cloud_mode_unconfirmed=True;fake.cloud_sync=None;fake.plan_enabled=True;fake.start=Mock()
+        Omni.auto(fake);fake.start.assert_not_called();self.assertEqual(fake.attempted,set())
     def test_cloud_lock_stops_ai(self):
         fake=self.fake_app();fake.plan_enabled=True;fake.spec=Mock(return_value=(object(),3,True));fake.cloud_begin.return_value=False
         with patch("omni.provider.run") as run:

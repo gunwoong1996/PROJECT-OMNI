@@ -51,7 +51,7 @@ class Sync:
                     if prior_rev==str(revision) and prior==remotehash:
                         self.rev=revision;self.base=prior;self.active=True;self.flush()
                     else:raise CloudConflict("다른 PC의 변경과 저장되지 않은 로컬 기록이 충돌했습니다. 두 기록을 보존했습니다.")
-                elif not prior and (any(local["tables"][k] for k in ("knowledge","notes","growth")) or any(row.get("title") for row in local["tables"]["gifts"])):
+                elif not prior and state.has_personal_data(local):
                     raise CloudConflict("기존 로컬 기록과 클라우드 기록이 모두 있습니다. 자동 덮어쓰기를 중단했습니다.")
                 else:
                     state.restore(self.store,data)
