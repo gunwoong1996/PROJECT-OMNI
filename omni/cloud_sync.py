@@ -64,8 +64,7 @@ class Sync:
             raise
     def heartbeat(self):
         if not self.active:raise CloudConflict("클라우드 쓰기 권한이 없습니다.")
-        remote=self.client.acquire()
-        if not remote.get("ok") or int(remote["revision"])!=self.rev:
+        if not self.client.heartbeat(self.rev):
             self.active=False
             raise CloudConflict("다른 PC가 데이터를 변경했습니다. 현재 기록을 보존하고 재연결하세요.")
         return self.rev

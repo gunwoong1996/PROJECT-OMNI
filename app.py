@@ -14,6 +14,7 @@ from omni.art import room_image, galaxy
 from omni import knowledge_art, collectible_art, weather, knowledge, sources
 from PIL import ImageTk
 from omni import ui_theme, cloud_state
+from omni.cloud_ui import CloudUI
 
 FONT="Malgun Gothic"
 DISPLAY_FONT="Segoe UI"
@@ -26,7 +27,7 @@ THEMES={
 BG,PAPER,INK,ACC,MUTED,SOFT,LINE,NAV=THEMES["밤"]
 NAV_ITEMS=[("home","⌂","나의 방"),("growth","✦","두 세계의 성장"),("learn","✦","오늘의 지식"),("library","▤","백과사전"),("map","✧","지식 우주"),("gift","◇","별빛 우편함"),("review","✉","망각 우체통"),("collection","▦","소장품 전시장"),("notes","✎","생각 기록"),("settings","⚙","설정")]
 
-class Omni(tk.Tk):
+class Omni(tk.Tk,CloudUI):
     def __init__(self):
         super().__init__()
         global FONT,DISPLAY_FONT
@@ -35,13 +36,8 @@ class Omni(tk.Tk):
         self.geometry(f"{min(1280,self.winfo_screenwidth()-45)}x{min(820,self.winfo_screenheight()-90)}")
         self.minsize(1000,650); self.configure(bg=BG)
         self.store=core.Store(core.data_dir()/"omni.sqlite3")
-        self.profile=chatgpt.load(); self.model=self.store.get("plan_model",ai.DEFAULT_MODEL)
-        self.plan_enabled=self.store.get("plan_enabled","0")=="1"
-        self.plan_paused=self.store.get("plan_paused","0")=="1"
-        self.local_enabled=self.store.get("local_enabled","0")=="1"
-        self.local_model=self.store.get("local_model",local_ai.DEFAULT_MODEL)
-        self.host_id=self.store.get("chatgpt_host_id") or chatgpt.new_host()
-        self.store.set("chatgpt_host_id",self.host_id)
+        self.reload_device_preferences()
+        self.init_cloud()
         self.busy=False; self.results=queue.Queue(); self.attempted=set(); self.login_busy=False; self.update_busy=False; self.available_update=None
         self.day=""; self.phase=core.phase(core.now().hour); self.page="home"; self.clock=tk.StringVar(); self.date_label=tk.StringVar(); self.time_label=tk.StringVar(); self.login_diagnostic=chatgpt.storage_error(); self.generation_diagnostic=""; self.apply_palette()
         self.season=weather.season(core.now().month)
@@ -50,9 +46,18 @@ class Omni(tk.Tk):
         self.growth_kind="mission";self.source_pending=set()
         self.status=tk.StringVar(value="작은 방에서 시작하는 무한한 세계")
         self.styles(); self.build(); self.tick()
+        self.after(100,self.cloud_startup)
         self.after(150,self.poll)
         self.protocol("WM_DELETE_WINDOW",self.close)
         self.after(2200,lambda:self.check_update(silent=True))
+    def reload_device_preferences(self):
+        self.profile=chatgpt.load(); self.model=self.store.get("plan_model",ai.DEFAULT_MODEL)
+        self.plan_enabled=self.store.get("plan_enabled","0")=="1"
+        self.plan_paused=self.store.get("plan_paused","0")=="1"
+        self.local_enabled=self.store.get("local_enabled","0")=="1"
+        self.local_model=self.store.get("local_model",local_ai.DEFAULT_MODEL)
+        self.host_id=self.store.get("chatgpt_host_id") or chatgpt.new_host()
+        self.store.set("chatgpt_host_id",self.host_id)
     def apply_palette(self):
         global BG,PAPER,INK,ACC,MUTED,SOFT,LINE,NAV
         BG,PAPER,INK,ACC,MUTED,SOFT,LINE,NAV=THEMES.get(self.phase,THEMES["밤"])
@@ -166,6 +171,7 @@ class Omni(tk.Tk):
             if self.page in ("home","growth","learn","gift","map","review"):
                 self.show(self.page)
             if day_changed:self.auto()
+        self.cloud_tick()
         self.after(500,self.tick)
     def update_weather_label(self,t):
         if self.weather_current and self.weather_current.fresh(t):
@@ -183,10 +189,12 @@ class Omni(tk.Tk):
             except Exception:self.results.put(("weather",None))
         threading.Thread(target=work,daemon=True).start()
     def auto(self):
+        if self.cloud_pending or self.cloud_busy or (self.cloud_sync and not self.cloud_sync.active):return
         if self.busy or self.login_busy or self.update_busy or not (self.plan_enabled or self.local_enabled) or self.day in self.attempted:return
         if not self.store.daily_count(self.day) or not self.store.rows("SELECT title FROM gifts WHERE day=? AND title IS NOT NULL",(self.day,)) or self.store.growth_missing(self.day):
             self.attempted.add(self.day); self.start("daily",self.day)
     def show(self,page):
+        if self.cloud_pending and page!="settings":page="settings"
         self.page=page;self.recolor()
         self.header_title.configure(text=next((title for key,_,title in NAV_ITEMS if key==page),"OMNI"))
         self.refresh_nav()
@@ -676,6 +684,7 @@ class Omni(tk.Tk):
         if self.available_update:self.button(update_row,"새 버전 설치",self.install_update,True).pack(side="left",padx=5)
         self.button(update_row,"닉네임 설정",self.edit_nickname).pack(side="right")
 
+        self.cloud_settings(self.content)
         self.label(self.content,"ChatGPT 구독 연결",13,True).pack(anchor="w")
         info="연결되지 않음"
         if self.profile.get("subject"):info=self.profile.get("email","ChatGPT")+" · "+("구독 권한 승인 · 자동 생성 "+("사용 중" if self.plan_enabled else "꺼짐") if chatgpt.DIRECT in self.profile.get("scopes",[]) else "구독 권한 없음")
@@ -723,7 +732,7 @@ class Omni(tk.Tk):
         self.button(self.content,"저장 및 오늘의 콘텐츠 준비",save,True).pack(anchor="w",pady=10)
         self.label(self.content,f"데이터 위치: {core.data_dir()}",10,fg=MUTED).pack(anchor="w")
     def edit_nickname(self):
-        if self.busy or self.login_busy or self.update_busy:return
+        if self.busy or self.login_busy or self.update_busy or self.cloud_pending or self.cloud_busy:return
         win=tk.Toplevel(self);win.title("OMNI 닉네임");win.configure(bg=BG)
         win.transient(self);win.grab_set();win.geometry("390x175")
         self.label(win,"닉네임 (1~24자)",13,True).pack(anchor="w",padx=16,pady=(12,6))
@@ -827,13 +836,18 @@ class Omni(tk.Tk):
         items,gift,*extensions=content
         self.store.save(day,items,gift,daily=kind not in ("extra","latest"),growth=extensions[0] if extensions else None)
     def manual(self,kind,day):
-        if self.busy or self.login_busy:return
+        if self.busy or self.login_busy or self.update_busy:return
         prepared=self.spec(kind,day)
         if not prepared:self.status.set("이미 생성되었습니다.");return
         spec,count,gift=prepared
+        if not self.cloud_begin():return
+        self.busy=True
         win=tk.Toplevel(self);win.title("ChatGPT 수동 가져오기");win.geometry("700x520");win.configure(bg=BG);win.transient(self);win.grab_set()
         self.label(win,"무료 ChatGPT 웹에서 생성할 프롬프트",13,True).pack(anchor="w",padx=12,pady=8)
         self.label(win,"프롬프트를 복사하여 ChatGPT에 붙여넣고, 응답 JSON을 아래에 붙여넣으세요.",10).pack(anchor="w",padx=12)
+        def cancel():
+            self.cloud_finish(False);self.busy=False;win.destroy()
+        win.protocol("WM_DELETE_WINDOW",cancel)
         def copy():
             self.clipboard_clear();self.clipboard_append(ai.manual_prompt(spec));webbrowser.open("https://chatgpt.com/")
         self.button(win,"프롬프트 복사 + ChatGPT 열기",copy,True).pack(anchor="w",padx=12,pady=8)
@@ -841,7 +855,7 @@ class Omni(tk.Tk):
         def commit():
             try:
                 content=ai.manual_import(t.get("1.0","end"),spec,count,gift)
-                self.save_generation(day,kind,content);win.destroy();self.status.set("수동 콘텐츠 등록 완료");self.show(self.page)
+                self.save_generation(day,kind,content);win.destroy();self.busy=False;self.status.set("수동 콘텐츠 등록 완료");self.cloud_finish(True);self.show(self.page)
             except (ValueError,sqlite3.IntegrityError,IndexError):messagebox.showwarning("가져오기","JSON 형식, 분류 또는 중복 제목을 확인하세요.",parent=win)
         self.button(win,"콘텐츠 등록",commit,True).pack(anchor="e",padx=12,pady=8)
     def start(self,kind,day):
@@ -857,6 +871,7 @@ class Omni(tk.Tk):
         if self.plan_paused and not self.local_enabled:
             self.show("settings");self.status.set("구독 한도 도달로 생성 중단 · 사용량 확인 후 재개하세요.");return
         spec,count,gift=prepared
+        if not self.cloud_begin():return
         self.generation_diagnostic=""
         self.busy=True;self.status.set("새로운 콘텐츠를 준비합니다 · 유료 API 키 사용 안 함")
         profile=dict(self.profile);enabled=self.plan_enabled;paused=self.plan_paused;model=self.model;local=self.local_model;local_enabled=self.local_enabled
@@ -884,7 +899,9 @@ class Omni(tk.Tk):
         except queue.Empty:pass
         else:
             typ=message[0]
-            if typ=="weather":
+            if typ=="cloud_result":
+                self.cloud_result(*message[1:])
+            elif typ=="weather":
                 self.weather_busy=False
                 reading=message[1]
                 self.weather_failed=not (reading and reading.fresh(core.now()))
@@ -939,6 +956,8 @@ class Omni(tk.Tk):
                 if not message[1]:messagebox.showerror("업데이트","업데이트 확인 또는 다운로드에 실패했습니다. GitHub Releases를 확인하세요.")
             elif typ=="update_ready":
                 try:
+                    if not self.cloud_exit():
+                        self.update_busy=False;self.after(150,self.poll);return
                     updater.launch(message[1])
                     self.store.close();self.destroy();return
                 except Exception:
@@ -946,9 +965,11 @@ class Omni(tk.Tk):
             elif typ=="generated":
                 _,kind,day,result,profile,*extras=message;self.busy=False;self.profile=profile
                 self.plan_paused=result.paused;self.store.set("plan_paused",str(int(result.paused)))
+                saved_content=False
                 if result.content:
                     try:
                         self.save_generation(day,kind,result.content)
+                        saved_content=True
                         new_rows=[self.store.rows("SELECT * FROM knowledge WHERE norm=?",(core.normalized(item["title"]),))[0] for item in result.content[0]]
                         if kind=="latest" and extras and extras[0]:
                             for r in new_rows:self.store.save_sources(r["id"],extras[0],"최신 연구 생성 참고 후보")
@@ -961,10 +982,13 @@ class Omni(tk.Tk):
                     self.status.set(self.generation_diagnostic)
                     if self.page in ("growth","learn","gift"):self.show(self.page)
                     else:messagebox.showwarning("자동 생성 실패",self.generation_diagnostic)
+                self.cloud_finish(saved_content)
                 if day!=self.day:self.auto()
         self.after(150,self.poll)
     def close(self):
         if (self.busy or self.login_busy or self.update_busy) and not messagebox.askyesno("종료","AI 생성 중입니다. 종료하면 이번 결과는 저장되지 않을 수 있습니다. 종료할까요?"):return
+        if self.cloud_busy:return
+        if not self.cloud_exit():return
         self.store.close();self.destroy()
 
 if __name__=="__main__":

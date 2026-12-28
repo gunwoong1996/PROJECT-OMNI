@@ -14,6 +14,7 @@ class Client:
         ok=self.s.writer in (None,self.writer) and self.s.generator in (None,self.writer)
         if ok:self.s.writer=self.writer
         return {"ok":ok,"revision":self.s.revision,"snapshot":deepcopy(self.s.snapshot)}
+    def heartbeat(self,rev):return self.s.writer==self.writer and rev==self.s.revision
     def save(self,rev,data,finish=False):
         ok=rev==self.s.revision and self.s.writer==self.writer
         if ok:

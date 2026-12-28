@@ -1,7 +1,7 @@
 name: Windows EXE
 on:
   push:
-    branches: [main]
+    branches: [main, v5-cloud]
   workflow_dispatch:
 permissions:
   contents: read

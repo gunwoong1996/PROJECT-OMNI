@@ -13,7 +13,7 @@ class AutoTests(unittest.TestCase):
         return SimpleNamespace(profile={"scopes":[chatgpt.DIRECT]},plan_enabled=False,local_enabled=False,
             plan_paused=False,store=Mock(),attempted=set(),day="2026-12-27",busy=False,
             login_busy=False,update_busy=False,status=Mock(),show=Mock(),manual=Mock(),
-            model="auto",local_model="qwen2.5:3b",results=queue.Queue())
+            model="auto",local_model="qwen2.5:3b",results=queue.Queue(),cloud_begin=Mock(return_value=True))
     def test_activation_requires_confirmation(self):
         fake=self.fake_app()
         with patch("app.messagebox.askyesno",return_value=False):
@@ -36,6 +36,11 @@ class AutoTests(unittest.TestCase):
             result=fake.results.get(timeout=3)
             self.assertEqual(result[0],"generated");self.assertTrue(run.call_args.args[4])
         fake.manual.assert_not_called()
+    def test_cloud_lock_stops_ai(self):
+        fake=self.fake_app();fake.plan_enabled=True;fake.spec=Mock(return_value=(object(),3,True));fake.cloud_begin.return_value=False
+        with patch("omni.provider.run") as run:
+            Omni.start(fake,"daily",fake.day);run.assert_not_called()
+        self.assertFalse(fake.busy)
     def test_supported_request_and_fenced_json(self):
         events=[b'data: {"type":"response.output_text.delta","delta":"```json\\n{\\"ok\\":true}\\n```"}',b'data: {"type":"response.completed"}']
         from contextlib import nullcontext

@@ -35,3 +35,19 @@ class CloudClientTests(unittest.TestCase):
         c.transport=lambda *a:response("00000000-0000-4000-8000-000000000000")
         with self.assertRaises(CloudError):c.refresh()
         self.assertEqual(c.user_id,UID)
+
+    def test_recovery_with_default_link(self):
+        calls=[]
+        def transport(method,path,body,token):
+            calls.append((method,path,body,token))
+            return response()
+        c=Client(Config(URL,KEY),transport)
+        c.recover("user@example.invalid",URL+"/auth/v1/verify?token=mock_hash&type=recovery","new-password")
+        self.assertEqual(calls[0][2],{"token_hash":"mock_hash","type":"recovery"})
+        self.assertEqual(calls[1][3],"fake-access")
+        with self.assertRaises(CloudError):
+            c.recover("user@example.invalid","https://evil.invalid/auth/v1/verify?token=mock_hash&type=recovery","new-password")
+        self.assertEqual(len(calls),2)
+        with self.assertRaises(CloudError):
+            c.recover("other@example.invalid",URL+"/auth/v1/verify?token=mock_hash&type=recovery","new-password")
+        self.assertEqual(len(calls),3)

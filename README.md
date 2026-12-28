@@ -450,3 +450,9 @@ python -m unittest discover -s tests -v
 
 <p align="center">PROJECT : OMNI · Learn · Discover · Collect · Grow</p>
 
+
+### 2026-12-28 · v5.0 개발 브랜치 (배포 전)
+- Supabase 무료 프로젝트 연결 및 계정별 저장 구조, 동시 쓰기/AI 생성 잠금 적용
+- 이메일 로그인·가입·비밀번호 재설정·닉네임·기존 로컬 데이터 이전 UI 개발
+- 실서버 SQL 검증 통과, 로컬 회귀 테스트 67개 중 65개 통과 / Windows 환경 의존 2개 미실행
+- 이메일 발송 및 Windows 실기기 통합 검증 이후 정식 배포 예정. 현재 안정 버전은 v4.5.0

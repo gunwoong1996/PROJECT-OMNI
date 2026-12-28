@@ -1,21 +1,20 @@
 # OMNI v5.0 — Cloud development (not released)
 
-2026-12-28: preparation only. v4.5.0 remains the stable release. No Supabase project has been configured or connected to this code.
+2026-12-28: Supabase Free project `omni` connected. The schema and lightweight heartbeat migrations have been applied. SQL transaction tests with rolled-back synthetic identities verified writer exclusivity, generation locking, optimistic revisions, snapshot restoration, grants, and account isolation. No real user history has been uploaded.
 
-## Server setup pending
-1. Connect an owner-controlled Supabase project; check the plan and any charges before creating resources.
-2. Apply `schema.sql` through a migration after review. All snapshot writes use authenticated RPCs, with the owner derived from `auth.uid()`. No service-role key in the client.
-3. Confirm email verification and configure the recovery email template to send the one-time code `{{ .Token }}`. Test actual email delivery and password reset in a separate test account; production SMTP may need additional setup.
-4. Configure the project HTTPS URL and publishable key, and test cross-account denial, concurrent writers, lease expiration, refresh and recovery on the real service.
-5. Wire account/login/backup/sync lifecycle into the Tk application using a serial worker and Tk-thread database transactions. Do not enable account mode or publish an EXE before live end-to-end verification.
-6. Explicitly migrate local history only to a new empty account; preserve the original SQLite DB. Resolve conflicts explicitly; no last-writer-wins. Only one PC can acquire the editing lease at a time. A second device must wait for release/expiry. If a device disconnects during generation, the generation lease prevents retry until expiry. An interrupted or failed generation can still have consumed AI usage before a retry.
-7. Keep ChatGPT OAuth, local AI configuration and consent strictly PC-local. Do not copy AI authentication tokens to Supabase.
+## Account and data behavior
+- Email/password signup, login, recovery via original email link or OTP, and Windows DPAPI session persistence.
+- A new empty account may explicitly copy local history; the original local SQLite DB remains unchanged.
+- Each account gets a separate SQLite database. Cloud snapshots contain game tables and shared nickname/navigation settings, not AI tokens or AI consent.
+- Only one PC may edit at a time; another waits for logout/exit or lease expiration. Generation locks expire after a crash; a failed/interrupted AI call may still consume usage.
+- A revision conflict never silently overwrites a local or remote record.
+- Supabase default SMTP only sends to organization team addresses, limited to 2 emails per hour; other users require custom SMTP or an email hook. No paid plan or service was enabled.
+- The default recovery mail link can be pasted in the app without changing templates. Do not share recovery links or tokens.
+- Actual signup, reset email delivery, REST authentication, Windows GUI, DPAPI and EXE end-to-end verification remain pending. The project owner should test using their own email. Do not publish the stable release until verified.
 
-## Working code
-- `omni/cloud_state.py`: deterministic versioned game snapshot, allowlisted settings, atomic restore, local database separation and SQLite backup.
-- `omni/cloud_client.py`: Supabase HTTPS login/signup/recovery/refresh and authenticated RPC client. Local DPAPI session persistence.
-- `omni/cloud_sync.py`: lease, revision comparison, conflict-safe sync and generation guard; transport mocked in tests.
-- `app.py`: local nickname setting and display in home.
-- `tests/test_cloud_*.py`: snapshot, privacy, authentication transport, mock cross-PC and conflict tests. No real Supabase test yet.
+## Development
+`omni/cloud_state.py`, `omni/cloud_client.py`, `omni/cloud_sync.py`, `omni/cloud_ui.py`, `omni/cloud_config.py`: versioned snapshots, public-key authentication, server-side leases, account lifecycle UI, and PC-local credential storage. `schema.sql`: complete database migration for a fresh project.
 
-**Not a released feature.** Existing stable app and auto-updater must stay unchanged until the cloud setup and UI integration are complete.
+67 tests run locally, 65 passed, 2 skipped (GUI display and Windows DPAPI unavailable). The cloud UI currently makes lease/snapshot requests on the Tk thread; network latency and Windows rendering require further verification and optimization before production deployment.
+
+**v4.5.0 remains the stable release.**

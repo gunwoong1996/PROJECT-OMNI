@@ -4,7 +4,7 @@ import json
 import re
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs
 from uuid import UUID, uuid4
 import time
 from . import cloud_state, vault
@@ -78,9 +78,24 @@ class Client:
     def send_recovery(self,email):
         self.call("POST","/auth/v1/recover",{"email":email.strip()})
     def recover(self,email,code,password):
-        result=self.call("POST","/auth/v1/verify",{"email":email.strip(),"token":code.strip(),"type":"recovery"})
+        value=code.strip()
+        if value.startswith("https://"):
+            u=urlsplit(value);q=parse_qs(u.query)
+            if (u.scheme+"://"+u.netloc != self.config.url or u.path!="/auth/v1/verify"
+                    or q.get("type")!=["recovery"] or len(q.get("token",[]))!=1):
+                raise CloudError("OMNI에서 보낸 원본 비밀번호 재설정 링크를 복사해 주세요.")
+            payload={"token_hash":q["token"][0],"type":"recovery"}
+        else:
+            payload={"email":email.strip(),"token":value,"type":"recovery"}
+        result=self.call("POST","/auth/v1/verify",payload)
+        actual=str((result.get("user") or {}).get("email","")) if isinstance(result,dict) else ""
+        if actual.casefold()!=email.strip().casefold():raise CloudError("메일 주소가 일치하지 않습니다.")
         self._apply(result)
-        self.call("PUT","/auth/v1/user",{"password":password},self.session["access_token"])
+        try:self.call("PUT","/auth/v1/user",{"password":password},self.session["access_token"])
+        except Exception:
+            self.session={}
+            raise
+
     def refresh(self,record=None):
         old=record or self.session
         if not old.get("refresh_token"):raise CloudError("OMNI 로그인이 필요합니다.")
@@ -104,12 +119,14 @@ class Client:
         self.refresh(record);self.persist();return True
     def forget(self):
         # Local sign-out does not revoke another PC's session.
-        try:vault.record_path(self._vault_key()).unlink(missing_ok=True)
-        finally:self.session={}
+        vault.record_path(self._vault_key()).unlink(missing_ok=True)
+        self.session={}
     def rpc(self,name,params):
         return self.call("POST","/rest/v1/rpc/"+name,params,self.token())
     def read(self):return self.rpc("omni_read",{})
     def acquire(self):return self.rpc("omni_acquire",{"p_writer":self.writer})
+    def heartbeat(self,revision):
+        return self.rpc("omni_heartbeat",{"p_writer":self.writer,"p_revision":revision})
     def save(self,revision,snapshot,finish=False):
         cloud_state.encoded(snapshot)
         return self.rpc("omni_save",{"p_writer":self.writer,"p_revision":revision,"p_snapshot":snapshot,"p_finish_generation":finish})
