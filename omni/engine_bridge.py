@@ -9,7 +9,7 @@ import sys
 import tempfile
 import time
 from PIL import Image
-from . import art, character, decor, footprints, room_growth, rpg_ui, room_animation, festivals, engine_village, adventure, daily_event, engine_journal
+from . import art, character, decor, footprints, room_growth, rpg_ui, room_animation, festivals, engine_village, adventure, daily_event, engine_journal, engine_activity
 
 ROOT=Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent.parent))
 PROTOCOL=1
@@ -144,6 +144,8 @@ class Preview:
         self.last_action=engine_journal.consume_action(self.folder,self.store,day,self.nonce)
         edited=engine_journal.consume_edit(self.folder,self.store,day,self.nonce,self.source_pending)
         if edited:self.last_action=edited
+        activity=engine_activity.consume(self.folder,self.store,day,self.nonce)
+        if activity:self.last_action=activity
         if self.last_action and self.last_action["ok"]:
             self.refresh(day,phase,season,force=True,weather_code=weather_code)
         engine_journal.serve_query(self.folder,self.store,day,self.nonce)

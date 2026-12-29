@@ -6,7 +6,7 @@ import sys
 import tempfile
 import time
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from omni import core,engine_bridge,festivals,engine_journal
+from omni import core,engine_bridge,festivals,engine_journal,engine_activity,life
 
 def main():
     out=Path("ui-preview").resolve();out.mkdir(exist_ok=True)
@@ -23,6 +23,10 @@ def main():
             bridge.refresh(day,"밤","겨울",force=True)
             def render(target,delay=0,extra=()):
                 for driver in ([],["--rendering-driver","opengl3_angle"]):
+                    if "--activity-receipt-capture" in extra:
+                        # Synthetic fixture; permit a renderer retry without doubling the activity.
+                        for row in life.load(s)["activities"]:life.delete_activity(s,row["id"])
+                        (bridge.folder/"activity_serial.json").unlink(missing_ok=True)
                     if "--reward-capture" in extra:
                         s.db.execute("UPDATE gifts SET claimed=0 WHERE day=?",(day,));s.db.commit()
                     log=p/"native.log"
@@ -35,6 +39,7 @@ def main():
                             try:
                                 deadline=time.monotonic()+35
                                 while r.poll() is None and time.monotonic()<deadline:
+                                    engine_activity.consume(bridge.folder,s,day,bridge.nonce)
                                     engine_journal.consume_action(bridge.folder,s,day,bridge.nonce)
                                     engine_journal.serve_query(bridge.folder,s,day,bridge.nonce)
                                     time.sleep(.03)
@@ -56,6 +61,9 @@ def main():
             render(out/"godot-reader.png",0.6,("--journal","--reader-capture"))
             render(out/"godot-reward.png",0.7,("--journal","--journal-section","inbox","--reward-capture"))
             render(out/"godot-collection.png",0.6,("--journal","--journal-section","collection","--reader-capture"))
+            render(out/"godot-activity-form.png",0.5,("--journal","--journal-section","activity","--activity-capture"))
+            render(out/"godot-activity-receipt.png",0.5,("--journal","--journal-section","activity","--activity-receipt-capture"))
+            render(out/"godot-abilities.png",0.5,("--journal","--journal-section","character"))
             render(out/"godot-life-journal.png",2.0,("--journal","--journal-section","activity"))
             target=out/"godot-room.png"
             render(target)

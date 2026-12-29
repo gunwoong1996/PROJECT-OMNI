@@ -2,10 +2,10 @@
 import json
 import hashlib
 from PIL import Image, ImageDraw, ImageOps
-from . import knowledge_art, collectible_art, life, life_expansion, adventure
+from . import knowledge_art, collectible_art, life, life_expansion, adventure, character, engine_activity
 
 SIZE=6
-SECTIONS={"inbox":"gift","daily":"learn","library":"library","review":"review","collection":"collection","growth":"growth","growth_mission":"growth:mission","growth_idea":"growth:idea","honor":"honor","activity":"activity","notes":"notes","features":"feature_atlas"}
+SECTIONS={"inbox":"gift","daily":"learn","library":"library","review":"review","collection":"collection","growth":"growth","growth_mission":"growth:mission","growth_idea":"growth:idea","honor":"honor","activity":"activity","character":"character","notes":"notes","features":"feature_atlas"}
 FEATURES=(
  ("profile","나의 인물도감","인생","닉네임, 생일, 나를 표현하는 프로필"),("character","능력치","성장","나의 능력과 탐험 등급"),("skills","인생 스킬트리","성장","실제 활동으로 키워가는 능력"),
  ("journey","미지의 여정","성장","목표와 장기 계획"),("map","지식 우주","탐구","발견한 지식의 별자리"),("review","망각 우체통","탐구","이전에 배운 지식 복습"),
@@ -39,7 +39,20 @@ def records(store,day,section):
     if section=="honor":
         return [row(r["id"],r["title"],r["category"],r["day"],"나의 업적",r["body"],"honor",("honor",)) for r in sorted(life_expansion.load(store)["honors"],key=lambda r:r["day"],reverse=True)]
     if section=="activity":
-        return [row(r["id"],r["title"],r["category"],r["day"],f'{r["minutes"]}분'+(f' · {r["km"]:g}km' if r["km"] else ""),r["note"] or "메모 없음","activity") for r in sorted(life.load(store)["activities"],key=lambda r:r["day"],reverse=True)]
+        result=[]
+        for r in sorted(life.load(store)["activities"],key=lambda r:r["day"],reverse=True):
+            item=row(r["id"],r["title"],r["category"],r["day"],f'{r["minutes"]}분'+(f' · {r["km"]:g}km' if r["km"] else ""),r["note"] or "메모 없음","activity",("activity",r["category"]))
+            item["activity"]=engine_activity.editable(r)
+            result.append(item)
+        return result
+    if section=="character":
+        c=character.calculate(store,day)
+        result=[]
+        for spec,a in zip(character.SPECS,c.abilities):
+            item=row(spec.key,spec.title,"능력치","","Lv. %d · %dP"%(a.level,a.points),spec.rule+"\n\n다음 레벨까지 %dP\n\n실제 자기 기록에서 계산한 게임 능력치입니다. 기존 EXP와 별개이며 기록 수정·삭제 시 다시 계산됩니다."%(character.STEP-a.progress),"character",("ability",spec.color))
+            item["ability"]={"points":a.points,"level":a.level,"progress":a.progress,"target":character.STEP,"color":spec.color}
+            result.append(item)
+        return result
     if section=="notes":
         return [row(r["id"],r["body"].splitlines()[0][:100] if r["body"].splitlines() else "생각 기록","생각",r["created"][:10],"개인 기록",r["body"],"notes") for r in store.rows("SELECT * FROM notes WHERE deleted=0 ORDER BY id DESC")]
     if section=="features":
@@ -67,7 +80,7 @@ def art_for(r):
     # Original symbolic icon, not an image of the actual record.
     im=Image.new("RGB",(128,72),"#253547");d=ImageDraw.Draw(im)
     colors={"activity":"#88b8a5","notes":"#ababc9","growth:mission":"#8fbfa5","growth:idea":"#c7a6cd"}
-    c=colors.get(r["page"],"#dfbd7c")
+    c=a[1] if a and a[0]=="ability" else ({"운동":"#69C8A9","공부":"#79AFFF","독서":"#79AFFF","업무":"#D8ABF4","창작":"#D8ABF4","생활":"#F2D277"}.get(a[1],"#88b8a5") if a and a[0]=="activity" else colors.get(r["page"],"#dfbd7c"))
     d.rectangle((4,4,123,67),outline="#40536a")
     d.polygon([(64,12),(86,36),(64,60),(42,36)],outline=c,width=2)
     d.polygon([(64,24),(76,36),(64,48),(52,36)],fill=c)
@@ -90,12 +103,15 @@ def serve_query(folder,store,day,nonce):
     for i,r in enumerate(subset):
         im=ImageOps.contain(art_for(r).convert("RGB"),(128,72),Image.Resampling.NEAREST)
         atlas.paste(im,((128-im.width)//2,i*72+(72-im.height)//2))
-        cards.append({k:r[k] for k in ("key","title","tag","date","status")})
+        card={k:r[k] for k in ("key","title","tag","date","status")}
+        if "ability" in r:card["ability"]=r["ability"]
+        cards.append(card)
     tmp=folder/"journal-art.tmp.png";atlas.save(tmp);tmp.replace(folder/"journal-art.png")
     detail={k:(selected[k][:20000] if k=="body" else selected[k]) for k in ("key","title","tag","date","status","body")} if selected else {}
     if selected:
         detail.update(action_for(q["section"],selected))
         if "answer" in selected:detail["answer"]=selected["answer"][:20000]
+        if "activity" in selected:detail["activity"]=selected["activity"]
         edit=editable(store,q["section"],selected["key"])
         if edit:detail["edit"]=edit
     # Unfiltered progress is derived from the same records, not new counters.
@@ -110,6 +126,10 @@ def serve_query(folder,store,day,nonce):
         categories={r["tag"] for r in all_rows}
         summary={"done":len(categories),"target":len(core.GIFT_CATEGORIES),"label":"수집 분야"}
     elif q["section"]=="library":summary={"done":len(all_rows),"target":0,"label":"발견한 지식"}
+    elif q["section"]=="activity":
+        ss=life.summary(store,day);summary={"done":ss["days"],"target":0,"label":"누적 활동일","streak":ss["streak"],"minutes":ss["minutes"],"km":ss["km"]}
+    elif q["section"]=="character":
+        c=character.calculate(store,day);summary={"done":c.total,"target":0,"label":c.title,"next_rank":c.next_rank[1] if c.next_rank else "최고 등급","rank_percent":c.rank_percent}
     atomic_json(folder/"journal_result.json",dict(protocol=1,nonce=nonce,serial=q["serial"],section=q["section"],day=day,page=page,pages=pages,total=total,cards=cards,detail=detail,summary=summary))
     return True
 

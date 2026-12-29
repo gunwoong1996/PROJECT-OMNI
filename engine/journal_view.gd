@@ -4,11 +4,11 @@ const GOLD = Color("#e2bd7c")
 const INK = Color("#f3e8d6")
 const MUTED = Color("#aab9c9")
 const EDGE = Color("#39495b")
-const SECTIONS = ["daily","library","collection","growth_mission","honor","activity","notes","features","inbox","growth_idea","review"]
-const GROUPS = [["daily","inbox","growth_mission","growth_idea"],["library","collection","review"],["activity","honor","notes"],["features"]]
+const SECTIONS = ["daily","library","collection","growth_mission","honor","activity","notes","features","inbox","growth_idea","review","character"]
+const GROUPS = [["daily","inbox","growth_mission","growth_idea"],["library","collection","review"],["activity","character","honor","notes"],["features"]]
 const GROUP_LABELS = ["오늘의 모험","탐구와 수집","나의 인생","전체 기능"]
-const LABELS = ["오늘의 지식","백과사전","소장품","현실 미션","명예의 전당","활동 기록","생각 기록","기능 지도","별빛 우편함","발전 아이디어","망각 우체통"]
-const EMPTY = ["오늘의 지식을 준비해 보세요.","아직 학습한 지식이 없어요.","별빛 우편함에서 선물을 받아 보세요.","오늘의 성장 추천을 확인해 보세요.","현실에서 이룬 성취를 남겨 보세요.","오늘의 노력을 기록해 보세요.","오늘의 생각을 남겨 보세요.","기능을 찾아보세요.","받지 않은 선물이 없어요.","오늘의 발전 아이디어를 확인해 보세요.","아직 도착한 복습 편지가 없어요."]
+const LABELS = ["오늘의 지식","백과사전","소장품","현실 미션","명예의 전당","활동 기록","생각 기록","기능 지도","별빛 우편함","발전 아이디어","망각 우체통","능력치"]
+const EMPTY = ["오늘의 지식을 준비해 보세요.","아직 학습한 지식이 없어요.","별빛 우편함에서 선물을 받아 보세요.","오늘의 성장 추천을 확인해 보세요.","현실에서 이룬 성취를 남겨 보세요.","오늘의 노력을 기록해 보세요.","오늘의 생각을 남겨 보세요.","기능을 찾아보세요.","받지 않은 선물이 없어요.","오늘의 발전 아이디어를 확인해 보세요.","아직 도착한 복습 편지가 없어요.","아직 능력치를 불러오지 못했어요."]
 var host
 var folder: String
 var section = "daily"
@@ -44,6 +44,8 @@ var page_label: Label
 var detail_key = ""
 var reader
 var deferred_search = ""
+var activity_view
+var ability_bars: Array[ProgressBar] = []
 
 func initialize(parent_host, path: String) -> void:
 	host = parent_host
@@ -88,6 +90,14 @@ func initialize(parent_host, path: String) -> void:
 		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		host.place(pic,tile,Rect2(10,9,116,96))
 		pictures.append(pic)
+		var bar = ProgressBar.new()
+		bar.max_value = 30
+		bar.show_percentage = false
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bar.add_theme_stylebox_override("background",host.style(Color("#101923"),EDGE,3))
+		host.place(bar,tile,Rect2(10,95,116,6))
+		bar.hide()
+		ability_bars.append(bar)
 		tags.append(host.text_label(tile,Rect2(138,10,172,24),"",12,MUTED))
 		var title = host.text_label(tile,Rect2(138,35,172,50),"",17,INK,host.strong_font)
 		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -115,12 +125,16 @@ func initialize(parent_host, path: String) -> void:
 	host.place(body,pane,Rect2(18,140,352,210))
 	action_button = button(pane,Rect2(18,359,352,43),"",activate,true)
 	open_button = button(pane,Rect2(18,410,352,33),"상세 / 수정 · 삭제",func():open_record(detail_key))
-	manage_button = button(pane,Rect2(18,452,352,33),"전체 메뉴 / 새 기록",func():open_record(""))
+	manage_button = button(pane,Rect2(18,452,352,33),"전체 메뉴 / 새 기록",manage)
 	feedback = host.text_label(self,Rect2(28,672,1064,30),"",15,GOLD,host.strong_font)
 	reader = preload("res://record_view.gd").new()
 	add_child(reader)
 	reader.set_size(Vector2(1120,720))
 	reader.initialize(self)
+	activity_view = preload("res://activity_view.gd").new()
+	add_child(activity_view)
+	activity_view.set_size(Vector2(1120,720))
+	activity_view.initialize(self)
 	hide()
 	set_process(false)
 
@@ -149,6 +163,7 @@ func enter(target: String) -> void:
 	switch_section(target if target in SECTIONS else "daily")
 
 func leave() -> void:
+	activity_view.reset()
 	reader.reset()
 	deferred_search = ""
 	confirmation.hide()
@@ -212,6 +227,13 @@ func _process(delta: float) -> void:
 			if result is Dictionary and result.get("nonce","")==host.state.get("nonce","") and int(result.get("serial",0))==action_serial:
 				action_waiting = false
 				feedback.text = String(result.get("message",""))+("  ·  +%d EXP" % int(result.get("xp",0)) if int(result.get("xp",0))>0 else "")+("  ·  레벨 UP!" if result.get("level_up",false) else "")
+				if result.get("activity",false):
+					if result.get("ok",false):
+						activity_view.show_receipt(result)
+						query("")
+					else:
+						activity_view.finish_error(feedback.text)
+					return
 				if result.get("ok",false) and result.has("receipt"):
 					var receipt_image: Texture2D = null
 					var im = Image.new()
@@ -232,6 +254,7 @@ func _process(delta: float) -> void:
 			action_waiting = false
 			feedback.text = "응답 지연 · 저장 상태를 다시 확인합니다."
 			if reader.visible:reader.finish_error(feedback.text)
+			if activity_view.visible:activity_view.finish_error(feedback.text)
 			query(detail_key)
 		return
 	if not waiting:
@@ -278,7 +301,11 @@ func render() -> void:
 			continue
 		var item: Dictionary = loaded.cards[i]
 		titles[i].text = item.title
-		tags[i].text = item.date if section in ["inbox","review"] else item.tag
+		tags[i].text = item.date if section in ["inbox","review"] else (item.tag+" · "+item.date.substr(5) if section=="activity" else item.tag)
+		ability_bars[i].visible = item.has("ability")
+		if item.has("ability"):
+			ability_bars[i].value = int(item.ability.progress)
+			ability_bars[i].add_theme_stylebox_override("fill",host.style(Color(item.ability.color),Color(item.ability.color),3))
 		badges[i].text = item.status
 		cards[i].tooltip_text = item.title
 		cards[i].add_theme_stylebox_override("normal",host.style(Color("#2c3f51") if item.key==detail_key else Color("#1b2939"),GOLD if item.key==detail_key else EDGE,8))
@@ -295,9 +322,25 @@ func render() -> void:
 	open_button.disabled = detail_key.is_empty()
 	open_button.text = "기능 열기" if section=="features" else "기존 상세 / 관리"
 	var readable = section in ["daily","library","collection","review"] and not detail.is_empty()
+	manage_button.text = "새 활동 기록  +" if section=="activity" else "전체 메뉴 / 새 기록"
+	manage_button.disabled = false
+	if section=="activity":
+		open_button.disabled = false
+		open_button.text = "기존 활동 달력 / 관리"
+		page_label.text = "%d일 · 연속 %d일 · %d/%d 페이지" % [int(progress.get("done",0)),int(progress.get("streak",0)),page+1,pages]
+	if section=="character":
+		page_label.text = "%s · 총 %dP" % [String(progress.get("label","")),int(progress.get("done",0))]
 	action_button.visible = detail.has("action") or readable
 	action_button.disabled = not action_button.visible
 	action_button.text = ("전시품 감상" if section=="collection" else ("편지 열기" if section=="review" else "지식 탐험 · 자세히 읽기")) if readable else String(detail.get("action_label",""))
+	if section=="activity" and not detail.is_empty():
+		action_button.show()
+		action_button.disabled = false
+		action_button.text = "활동 수정 / 삭제"
+	elif section=="character":
+		action_button.show()
+		action_button.disabled = false
+		action_button.text = "현실 활동 기록하기"
 	if not action_button.visible:
 		body.size.y = 257
 	else:
@@ -310,13 +353,29 @@ func select_card(i: int) -> void:
 func open_record(key: String) -> void:
 	if waiting or action_waiting:
 		return
+	if section=="features" and key=="character":
+		switch_section("character")
+		return
 	if host.write_message("journal_open",{"protocol":1,"nonce":host.state.get("nonce",""),"section":section,"key":key}):
 		host.pending = true
 		open_button.disabled = true
 		manage_button.disabled = true
 
+func manage() -> void:
+	if waiting or action_waiting:return
+	if section=="activity":
+		activity_view.show_form({},String(loaded.get("day","")))
+	else:
+		open_record("")
+
 func activate() -> void:
 	if waiting or action_waiting:
+		return
+	if section=="activity" and loaded.get("detail",{}).has("activity"):
+		activity_view.show_form(loaded.detail.activity,String(loaded.day))
+		return
+	if section=="character":
+		switch_section("activity")
 		return
 	if section in ["daily","library","collection","review"] and not detail_key.is_empty():
 		open_reader()
@@ -371,3 +430,17 @@ func send_edit(operation: String, revision: String, title_value: String, body_va
 		reader.set_busy()
 	else:
 		reader.finish_error("저장 요청 실패 · 다시 시도해 주세요.")
+
+func send_activity(op: String, record: Dictionary, record_day: String, category: String, title_value: String, minutes_value: String, km: String, note: String) -> void:
+	if waiting or action_waiting or section!="activity":return
+	var req = {"protocol":1,"nonce":host.state.get("nonce",""),"section":"activity","day":loaded.get("day",""),"serial":action_serial+1,"operation":op,"key":record.get("id",""),"revision":record.get("revision",""),"record_day":record_day,"category":category,"title":title_value,"minutes":minutes_value,"km":km,"note":note}
+	if JSON.stringify(req).to_utf8_buffer().size()>16000:
+		activity_view.finish_error("입력 내용이 너무 깁니다.")
+		return
+	if host.write_message("journal_activity",req):
+		action_serial += 1
+		action_waiting = true
+		action_elapsed = 0.0
+		activity_view.set_busy(true)
+	else:
+		activity_view.finish_error("저장 요청 실패 · 다시 시도해 주세요.")

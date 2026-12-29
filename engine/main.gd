@@ -92,7 +92,7 @@ func _ready() -> void:
 			get_tree().quit(2)
 		return
 	write_message("ready",{"protocol":PROTOCOL,"nonce":state.get("nonce","")})
-	if not smoke and not args.has("--village-smoke") and not args.has("--journal-smoke") and not args.has("--action-smoke") and not args.has("--collection-smoke") and capture_path.is_empty():
+	if not smoke and not args.has("--village-smoke") and not args.has("--journal-smoke") and not args.has("--action-smoke") and not args.has("--collection-smoke") and not args.has("--activity-smoke") and capture_path.is_empty():
 		get_tree().auto_accept_quit = false
 	if args.has("--action-smoke"):
 		show_journal("daily")
@@ -175,6 +175,58 @@ func _ready() -> void:
 			await get_tree().create_timer(0.05).timeout
 		get_tree().quit(0 if journal_view.reader.mode=="reward" and journal_view.feedback.text.contains("+5 EXP") else 26)
 		return
+	if args.has("--activity-smoke"):
+		show_journal("activity")
+		for i in range(200):
+			if not journal_view.waiting:break
+			await get_tree().create_timer(0.05).timeout
+		journal_view.manage()
+		var view = journal_view.activity_view
+		if not view.visible or view.mode!="form":
+			get_tree().quit(30)
+			return
+		view.title_input.text = "러닝 검증"
+		view.minutes.text = "60"
+		view.distance.text = "10"
+		view.submit("create")
+		for i in range(200):
+			if not journal_view.waiting and not journal_view.action_waiting:break
+			await get_tree().create_timer(0.05).timeout
+		if view.mode!="receipt" or not view.receipt_rows[0].text.contains("+10P"):
+			get_tree().quit(31)
+			return
+		view.open_character()
+		for i in range(200):
+			if not journal_view.waiting:break
+			await get_tree().create_timer(0.05).timeout
+		if journal_view.section!="character" or journal_view.loaded.cards.size()!=6 or int(journal_view.loaded.cards[0].ability.points)!=10:
+			get_tree().quit(32)
+			return
+		journal_view.activate()
+		for i in range(200):
+			if not journal_view.waiting:break
+			await get_tree().create_timer(0.05).timeout
+		journal_view.activate()
+		if view.record.get("title","")!="러닝 검증":
+			get_tree().quit(33)
+			return
+		view.minutes.text = "20"
+		view.distance.text = "2"
+		view.submit("edit")
+		for i in range(200):
+			if not journal_view.waiting and not journal_view.action_waiting:break
+			await get_tree().create_timer(0.05).timeout
+		if view.mode!="receipt" or not view.receipt_rows[0].text.contains("-8P"):
+			get_tree().quit(34)
+			return
+		view.close()
+		journal_view.activate()
+		view.submit("delete")
+		for i in range(200):
+			if not journal_view.waiting and not journal_view.action_waiting:break
+			await get_tree().create_timer(0.05).timeout
+		get_tree().quit(0 if view.mode=="receipt" and journal_view.loaded.total==0 and view.receipt_rows[0].text.contains("-2P") else 35)
+		return
 	if args.has("--journal") or args.has("--journal-smoke"):
 		var section_idx = args.find("--journal-section")
 		var starting_section = args[section_idx+1] if section_idx>=0 and section_idx+1<args.size() else "daily"
@@ -222,6 +274,27 @@ func _ready() -> void:
 			if journal_view.reader.mode!="reward":
 				get_tree().quit(18)
 				return
+		if args.has("--activity-capture") or args.has("--activity-receipt-capture"):
+			for i in range(200):
+				if not journal_view.waiting:break
+				await get_tree().create_timer(0.05).timeout
+			journal_view.manage()
+			var view = journal_view.activity_view
+			if not view.visible:
+				get_tree().quit(36)
+				return
+			view.title_input.text = "저녁 러닝"
+			view.minutes.text = "60"
+			view.distance.text = "10"
+			view.note.text = "오늘도 꾸준히 달렸다."
+			if args.has("--activity-receipt-capture"):
+				view.submit("create")
+				for i in range(200):
+					if not journal_view.waiting and not journal_view.action_waiting:break
+					await get_tree().create_timer(0.05).timeout
+				if view.mode!="receipt":
+					get_tree().quit(37)
+					return
 		var delay_idx = args.find("--capture-delay")
 		if delay_idx >= 0 and delay_idx + 1 < args.size():
 			await get_tree().create_timer(clampf(float(args[delay_idx+1]),0.0,4.0)).timeout
@@ -369,7 +442,8 @@ func build_ui() -> void:
 	name_label = text_label(hud, Rect2(16,39,266,32), "연결 대기", 24, INK, strong_font)
 	identity_label = text_label(hud, Rect2(16,73,266,22), "", 13, MUTED)
 	level_label = text_label(hud, Rect2(16,97,266,43), "Lv. —", 33, GOLD, strong_font)
-	rank_label = text_label(hud, Rect2(16,140,266,25), "성장 점수 —", 16, MUTED)
+	rank_label = text_label(hud, Rect2(16,140,190,25), "성장 점수 —", 16, MUTED)
+	action(hud, Rect2(204,139,78,28), "능력치", "journal:character")
 	xp_label = text_label(hud, Rect2(16,168,266,24), "EXP —", 14, MUTED)
 	xp_bar = ProgressBar.new()
 	xp_bar.max_value = 100
@@ -392,7 +466,7 @@ func build_ui() -> void:
 	var labels = [["오늘의 모험","journal:daily"],["별빛 마을","world_map"],["나의 인생","journal:activity"],["전체 기능","journal:features"],["설정","settings"]]
 	for i in range(labels.size()):
 		action(self, Rect2(28+i*214,620,206,46), labels[i][0], labels[i][1], i == 0)
-	text_label(self, Rect2(28,681,938,23), "PROJECT : OMNI 8.6  ·  작은 방에서 시작하는 무한한 세계", 13, MUTED)
+	text_label(self, Rect2(28,681,938,23), "PROJECT : OMNI 8.7  ·  작은 방에서 시작하는 무한한 세계", 13, MUTED)
 	var license_button = Button.new()
 	license_button.text = "라이선스"
 	license_button.add_theme_font_override("font", native_font)
@@ -499,7 +573,7 @@ func request_page(page: String) -> void:
 		send_page(page)
 
 func write_message(name: String, req: Dictionary) -> bool:
-	if name not in ["request","discovery","journal_query","journal_open","journal_action","journal_edit","ready"] or state.is_empty() or pending or folder.is_empty():
+	if name not in ["request","discovery","journal_query","journal_open","journal_action","journal_edit","journal_activity","ready"] or state.is_empty() or pending or folder.is_empty():
 		return false
 	var tmp = folder.path_join(name+".tmp")
 	var file = FileAccess.open(tmp, FileAccess.WRITE)
@@ -546,7 +620,9 @@ func _process(delta: float) -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		if journal_view.visible:
-			if journal_view.reader.visible:
+			if journal_view.activity_view.visible:
+				journal_view.activity_view.close()
+			elif journal_view.reader.visible:
 				journal_view.reader.close()
 			else:
 				close_journal()

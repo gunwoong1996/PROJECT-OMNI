@@ -7,7 +7,7 @@ import tempfile
 import time
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from omni import core,engine_bridge,cloud_state,engine_village,discoveries,engine_journal
+from omni import core,engine_bridge,cloud_state,engine_village,discoveries,engine_journal,engine_activity,life,character
 
 def smoke(args,require_fonts=False):
     with tempfile.TemporaryDirectory() as td:
@@ -104,6 +104,22 @@ def smoke(args,require_fonts=False):
             assert s.rows("SELECT result FROM review_letters WHERE day=?",(day,))[0][0]=="again"
             assert (s.stats()[3]-before[3])*100+s.stats()[4]-before[4]==15
             print("Native gift reveal, collection editing, review and rewards: PASS")
+            before=s.stats();old_character=character.calculate(s,day)
+            for name in ("journal_query.json","journal_result.json","journal_action_result.json","journal_activity.json","activity_serial.json"):
+                (p.folder/name).unlink(missing_ok=True)
+            child=subprocess.Popen([*args,"--headless","--","--bridge-dir",str(p.folder),"--activity-smoke",*(["--require-fonts"] if require_fonts else [])],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace")
+            deadline=time.monotonic()+40
+            try:
+                while child.poll() is None and time.monotonic()<deadline:
+                    engine_activity.consume(p.folder,s,day,p.nonce)
+                    engine_journal.serve_query(p.folder,s,day,p.nonce)
+                    time.sleep(.03)
+                output=child.communicate(timeout=2)[0];print(output)
+                assert child.returncode==0 and "SCRIPT ERROR" not in output and "ERROR:" not in output,f"Native activity failed: {child.returncode}"
+            finally:
+                if child.poll() is None:child.kill();child.wait()
+            assert life.load(s)["activities"]==[] and s.stats()==before and character.calculate(s,day)==old_character
+            print("Native activity create, ability progress, edit, delete and EXP preservation: PASS")
         finally:p.close();s.close()
 if __name__=="__main__":
     require_fonts="--require-fonts" in sys.argv
