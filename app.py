@@ -149,9 +149,15 @@ class Omni(tk.Tk,CloudUI):
         self.label(self.nav,"끌어서 정렬 · 스크롤",8,bg=NAV,fg="#8E9BAD").pack(side="bottom",anchor="w",pady=3)
         mode.pack(side="bottom",fill="x",pady=(4,3))
         shortcuts=tk.Frame(self.nav,bg=NAV);shortcuts.pack(side="bottom",fill="x",pady=(2,3))
-        for title,target in (("내 프로필","profile"),("기능 도감","feature_atlas")):
-            b=self.button(shortcuts,title,lambda p=target:self.show(p));b.configure(style="Room.TButton")
-            b.pack(side="left",fill="x",expand=True,padx=1)
+        for col,(title,target) in enumerate((("내 프로필","profile"),("기능 도감","feature_atlas"))):
+            # The regular nine-slice ttk skin has a large minimum width.
+            # Compact native buttons leave room for both labels at 210px.
+            b=tk.Button(shortcuts,text=title,command=lambda p=target:self.show(p),
+                font=(FONT,9,"bold"),bg="#29374B",fg="#E6C898",activebackground="#3A4A62",
+                activeforeground="#FFF1CE",relief="flat",bd=0,padx=2,pady=4,
+                highlightthickness=1,highlightbackground=NAV,highlightcolor="#AE905F",takefocus=True,cursor="hand2")
+            shortcuts.columnconfigure(col,weight=1,uniform="shortcuts")
+            b.grid(row=0,column=col,sticky="ew",padx=1)
         outer=tk.Frame(self.nav,bg=NAV);outer.pack(fill="both",expand=True)
         canvas=tk.Canvas(outer,bg=NAV,bd=0,highlightthickness=0);canvas.pack(side="left",fill="both",expand=True)
         self.nav_canvas=canvas
@@ -259,9 +265,15 @@ class Omni(tk.Tk,CloudUI):
         mode.bind("<Button-1>",lambda e:legacy());mode.bind("<Return>",lambda e:legacy());self.nav_mode_button=mode
         self.label(self.nav,"공간을 끌어서 순서 변경",8,bg=NAV,fg="#8E9BAD").pack(side="bottom",anchor="w",pady=2)
         shortcuts=tk.Frame(self.nav,bg=NAV);shortcuts.pack(side="bottom",fill="x",pady=(2,3))
-        for title,target in (("내 프로필","profile"),("기능 도감","feature_atlas")):
-            b=self.button(shortcuts,title,lambda p=target:self.show(p));b.configure(style="Room.TButton")
-            b.pack(side="left",fill="x",expand=True,padx=1)
+        for col,(title,target) in enumerate((("내 프로필","profile"),("기능 도감","feature_atlas"))):
+            # The regular nine-slice ttk skin has a large minimum width.
+            # Compact native buttons leave room for both labels at 210px.
+            b=tk.Button(shortcuts,text=title,command=lambda p=target:self.show(p),
+                font=(FONT,9,"bold"),bg="#29374B",fg="#E6C898",activebackground="#3A4A62",
+                activeforeground="#FFF1CE",relief="flat",bd=0,padx=2,pady=4,
+                highlightthickness=1,highlightbackground=NAV,highlightcolor="#AE905F",takefocus=True,cursor="hand2")
+            shortcuts.columnconfigure(col,weight=1,uniform="shortcuts")
+            b.grid(row=0,column=col,sticky="ew",padx=1)
         outer=tk.Frame(self.nav,bg=NAV);outer.pack(fill="both",expand=True)
         canvas=tk.Canvas(outer,bg=NAV,bd=0,highlightthickness=0);canvas.pack(side="left",fill="both",expand=True)
         self.nav_canvas=canvas
