@@ -71,7 +71,7 @@ class Preview:
     def __init__(self,store):
         self.store=store;self.folder=None;self.process=None;self.nonce=secrets.token_hex(24)
         self.revision=0;self.last_art=None;self.last_state=None;self.last_refresh=0
-        self.village_revision=0;self.last_village=None;self.start_node="home";self.selected_record=None;self.ready=False;self.notice="";self.last_action=None;self.started=0.0
+        self.village_revision=0;self.last_village=None;self.start_node="home";self.selected_record=None;self.ready=False;self.notice="";self.last_action=None;self.source_pending=set();self.started=0.0
 
     def launch(self,day,phase,season,args=None,weather_code=None,start_scene="room",start_node="home"):
         args=args or command()
@@ -142,6 +142,8 @@ class Preview:
         if engine_village.consume_discovery(self.folder/"discovery.json",self.store,day,self.nonce,PROTOCOL):
             self.refresh(day,phase,season,force=True,weather_code=weather_code)
         self.last_action=engine_journal.consume_action(self.folder,self.store,day,self.nonce)
+        edited=engine_journal.consume_edit(self.folder,self.store,day,self.nonce,self.source_pending)
+        if edited:self.last_action=edited
         if self.last_action and self.last_action["ok"]:
             self.refresh(day,phase,season,force=True,weather_code=weather_code)
         engine_journal.serve_query(self.folder,self.store,day,self.nonce)

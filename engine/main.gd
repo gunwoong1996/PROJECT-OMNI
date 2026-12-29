@@ -92,7 +92,7 @@ func _ready() -> void:
 			get_tree().quit(2)
 		return
 	write_message("ready",{"protocol":PROTOCOL,"nonce":state.get("nonce","")})
-	if not smoke and not args.has("--village-smoke") and not args.has("--journal-smoke") and not args.has("--action-smoke") and capture_path.is_empty():
+	if not smoke and not args.has("--village-smoke") and not args.has("--journal-smoke") and not args.has("--action-smoke") and not args.has("--collection-smoke") and capture_path.is_empty():
 		get_tree().auto_accept_quit = false
 	if args.has("--action-smoke"):
 		show_journal("daily")
@@ -112,11 +112,68 @@ func _ready() -> void:
 			get_tree().quit(13)
 			return
 		journal_view.activate()
+		if not journal_view.reader.visible:
+			get_tree().quit(16)
+			return
+		journal_view.reader.primary_action()
 		for i in range(200):
 			if not journal_view.waiting and not journal_view.action_waiting:
 				break
 			await get_tree().create_timer(0.05).timeout
-		get_tree().quit(0 if journal_view.feedback.text.contains("+10 EXP") and not journal_view.loaded.get("detail",{}).has("action") else 14)
+		get_tree().quit(0 if journal_view.feedback.text.contains("+10 EXP") and not journal_view.loaded.get("detail",{}).has("action") and journal_view.reader.mode=="reward" else 14)
+		return
+	if args.has("--collection-smoke"):
+		show_journal("inbox")
+		for i in range(200):
+			if not journal_view.waiting:
+				break
+			await get_tree().create_timer(0.05).timeout
+		journal_view.activate()
+		for i in range(200):
+			if not journal_view.waiting and not journal_view.action_waiting:
+				break
+			await get_tree().create_timer(0.05).timeout
+		if journal_view.reader.mode!="reward":
+			get_tree().quit(21)
+			return
+		journal_view.reader.open_reward()
+		for i in range(200):
+			if not journal_view.waiting and journal_view.deferred_search.is_empty():
+				break
+			await get_tree().create_timer(0.05).timeout
+		if journal_view.section!="collection" or journal_view.detail_key.is_empty():
+			get_tree().quit(22)
+			return
+		journal_view.activate()
+		journal_view.reader.start_edit()
+		if journal_view.reader.mode!="edit":
+			get_tree().quit(23)
+			return
+		journal_view.reader.input_personal.text = "Godot 수정 검증"
+		journal_view.reader.send_edit("edit")
+		for i in range(200):
+			if not journal_view.waiting and not journal_view.action_waiting:
+				break
+			await get_tree().create_timer(0.05).timeout
+		if not journal_view.feedback.text.contains("수정 완료"):
+			get_tree().quit(24)
+			return
+		journal_view.switch_section("review")
+		for i in range(200):
+			if not journal_view.waiting:
+				break
+			await get_tree().create_timer(0.05).timeout
+		journal_view.activate()
+		journal_view.reader.primary_action()
+		if not journal_view.reader.answer_visible or not journal_view.reader.secondary.visible:
+			get_tree().quit(25)
+			return
+		journal_view.reader.secondary_action()
+		for i in range(200):
+			if not journal_view.waiting and not journal_view.action_waiting:
+				break
+			await get_tree().create_timer(0.05).timeout
+		get_tree().quit(0 if journal_view.reader.mode=="reward" and journal_view.feedback.text.contains("+5 EXP") else 26)
 		return
 	if args.has("--journal") or args.has("--journal-smoke"):
 		var section_idx = args.find("--journal-section")
@@ -143,6 +200,28 @@ func _ready() -> void:
 		get_tree().quit(0 if village_smoke() else 10)
 		return
 	if not capture_path.is_empty():
+		if args.has("--reader-capture"):
+			for i in range(200):
+				if not journal_view.waiting:
+					break
+				await get_tree().create_timer(0.05).timeout
+			journal_view.activate()
+			if not journal_view.reader.visible:
+				get_tree().quit(17)
+				return
+		if args.has("--reward-capture"):
+			for i in range(200):
+				if not journal_view.waiting:
+					break
+				await get_tree().create_timer(0.05).timeout
+			journal_view.activate()
+			for i in range(200):
+				if not journal_view.waiting and not journal_view.action_waiting:
+					break
+				await get_tree().create_timer(0.05).timeout
+			if journal_view.reader.mode!="reward":
+				get_tree().quit(18)
+				return
 		var delay_idx = args.find("--capture-delay")
 		if delay_idx >= 0 and delay_idx + 1 < args.size():
 			await get_tree().create_timer(clampf(float(args[delay_idx+1]),0.0,4.0)).timeout
@@ -313,7 +392,7 @@ func build_ui() -> void:
 	var labels = [["오늘의 모험","journal:daily"],["별빛 마을","world_map"],["나의 인생","journal:activity"],["전체 기능","journal:features"],["설정","settings"]]
 	for i in range(labels.size()):
 		action(self, Rect2(28+i*214,620,206,46), labels[i][0], labels[i][1], i == 0)
-	text_label(self, Rect2(28,681,938,23), "PROJECT : OMNI 8.5  ·  작은 방에서 시작하는 무한한 세계", 13, MUTED)
+	text_label(self, Rect2(28,681,938,23), "PROJECT : OMNI 8.6  ·  작은 방에서 시작하는 무한한 세계", 13, MUTED)
 	var license_button = Button.new()
 	license_button.text = "라이선스"
 	license_button.add_theme_font_override("font", native_font)
@@ -420,7 +499,7 @@ func request_page(page: String) -> void:
 		send_page(page)
 
 func write_message(name: String, req: Dictionary) -> bool:
-	if name not in ["request","discovery","journal_query","journal_open","journal_action","ready"] or state.is_empty() or pending or folder.is_empty():
+	if name not in ["request","discovery","journal_query","journal_open","journal_action","journal_edit","ready"] or state.is_empty() or pending or folder.is_empty():
 		return false
 	var tmp = folder.path_join(name+".tmp")
 	var file = FileAccess.open(tmp, FileAccess.WRITE)
@@ -467,7 +546,10 @@ func _process(delta: float) -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		if journal_view.visible:
-			close_journal()
+			if journal_view.reader.visible:
+				journal_view.reader.close()
+			else:
+				close_journal()
 		elif village_view.visible:
 			show_room()
 		else:

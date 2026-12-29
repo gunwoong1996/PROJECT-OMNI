@@ -17,22 +17,25 @@ def main():
         try:
             day="2026-12-29";s.sync("2026-11-01");s.sync(day);s.set("nickname","별빛 탐구자");festivals.set_birth_date(s,"1998-02-07",day)
             for i in range(3):
-                s.save(day,[dict(title=f"검증용 지식 {i+1}",category="자연과학",subcategory="물리학",body="예시",source="검증")],daily=False)
+                s.save(day,[dict(title=["별빛은 왜 서로 다른 색으로 보일까?","빛의 속도와 시간","물방울이 무지개를 만드는 원리"][i],category="자연과학",subcategory="물리학",body="별은 표면 온도에 따라 서로 다른 색의 빛을 냅니다. 뜨거운 별은 푸른빛을, 상대적으로 차가운 별은 붉은빛을 띱니다.\n\n예를 들어 가열된 금속의 색이 온도에 따라 달라지는 것과 비슷합니다.\n\n핵심 정리: 별빛의 색은 별의 온도를 이해하는 실마리입니다.",source="검증용 예시")],daily=False)
                 if i:s.learn(i+1,day)
-            s.save(day,gift=dict(title="검증용 소장품",category="기타 수집품",body="검증 기록",source="검증"))
+            s.save(day,gift=dict(title="검증용 오래된 나침반",category="기타 수집품",body="검증 기록",source="검증"))
             bridge.refresh(day,"밤","겨울",force=True)
             def render(target,delay=0,extra=()):
                 for driver in ([],["--rendering-driver","opengl3_angle"]):
+                    if "--reward-capture" in extra:
+                        s.db.execute("UPDATE gifts SET claimed=0 WHERE day=?",(day,));s.db.commit()
                     log=p/"native.log"
                     log.unlink(missing_ok=True);target.unlink(missing_ok=True)
                     cmd=[str(binary),*driver,"--audio-driver","Dummy","--log-file",str(log),"--","--bridge-dir",str(bridge.folder),"--capture",str(target),"--capture-delay",str(delay),*extra]
                     try:
                         if "--journal" in extra:
-                            for name in ("journal_query.json","journal_result.json"):(bridge.folder/name).unlink(missing_ok=True)
+                            for name in ("journal_query.json","journal_result.json","journal_action.json","journal_action_result.json"):(bridge.folder/name).unlink(missing_ok=True)
                             r=subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
                             try:
                                 deadline=time.monotonic()+35
                                 while r.poll() is None and time.monotonic()<deadline:
+                                    engine_journal.consume_action(bridge.folder,s,day,bridge.nonce)
                                     engine_journal.serve_query(bridge.folder,s,day,bridge.nonce)
                                     time.sleep(.03)
                                 r.communicate(timeout=2)
@@ -50,6 +53,9 @@ def main():
                 raise RuntimeError("CI desktop could not capture Godot viewport")
             render(out/"godot-journal.png",2.0,("--journal",))
             render(out/"godot-inbox.png",2.0,("--journal","--journal-section","inbox"))
+            render(out/"godot-reader.png",0.6,("--journal","--reader-capture"))
+            render(out/"godot-reward.png",0.7,("--journal","--journal-section","inbox","--reward-capture"))
+            render(out/"godot-collection.png",0.6,("--journal","--journal-section","collection","--reader-capture"))
             render(out/"godot-life-journal.png",2.0,("--journal","--journal-section","activity"))
             target=out/"godot-room.png"
             render(target)

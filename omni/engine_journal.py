@@ -1,10 +1,11 @@
 """Session-scoped journal projection; mutations are executed by Python only."""
 import json
+import hashlib
 from PIL import Image, ImageDraw, ImageOps
 from . import knowledge_art, collectible_art, life, life_expansion, adventure
 
 SIZE=6
-SECTIONS={"inbox":"gift","daily":"learn","library":"library","collection":"collection","growth":"growth","growth_mission":"growth:mission","growth_idea":"growth:idea","honor":"honor","activity":"activity","notes":"notes","features":"feature_atlas"}
+SECTIONS={"inbox":"gift","daily":"learn","library":"library","review":"review","collection":"collection","growth":"growth","growth_mission":"growth:mission","growth_idea":"growth:idea","honor":"honor","activity":"activity","notes":"notes","features":"feature_atlas"}
 FEATURES=(
  ("profile","나의 인물도감","인생","닉네임, 생일, 나를 표현하는 프로필"),("character","능력치","성장","나의 능력과 탐험 등급"),("skills","인생 스킬트리","성장","실제 활동으로 키워가는 능력"),
  ("journey","미지의 여정","성장","목표와 장기 계획"),("map","지식 우주","탐구","발견한 지식의 별자리"),("review","망각 우체통","탐구","이전에 배운 지식 복습"),
@@ -20,10 +21,19 @@ def records(store,day,section):
     if section in ("daily","library"):
         data=store.rows("SELECT * FROM knowledge WHERE deleted=0 AND "+("day=? ORDER BY daily DESC,id" if section=="daily" else "learned=1 ORDER BY id DESC"),(day,) if section=="daily" else ())
         return [row(r["id"],r["title"],r["category"],r["day"],"학습 완료" if r["learned"] else "학습 대기",r["body"]+("\n\n나의 생각\n"+r["personal"] if r["personal"] else "")+("\n\n출처\n"+r["source"] if r["source"] else ""),SECTIONS[section],("knowledge",r["title"],r["category"],r["subcategory"])) for r in data]
+    if section=="review":
+        result=[]
+        for r in store.review_rows():
+            if r["letter_day"]>day:continue
+            status="기억함" if r["result"]=="remembered" else "다시 보기" if r["result"]=="again" else "미개봉"
+            item=row(r["letter_day"],r["title"],r["category"],r["letter_day"],status,"이 지식의 핵심 원리나 흥미로운 사실을 기억나는 대로 떠올려 보세요. 실생활의 예도 생각해 보세요.","review",("knowledge",r["title"],r["category"],r["subcategory"]))
+            item["answer"]=r["body"]+("\n\n출처\n"+r["source"] if r["source"] else "")
+            result.append(item)
+        return result
     if section=="inbox":
         return [row(r["day"],"미스터리 선물","별빛 우편함",r["day"],"도착" if r["title"] else "생성 대기","선물을 열면 소장품 전시장에 등록됩니다." if r["title"] else "아직 준비되지 않았어요. 기존 우편함에서 생성하거나 다시 시도할 수 있습니다.","gift") for r in store.rows("SELECT * FROM gifts WHERE claimed=0 AND deleted=0 AND day<=? ORDER BY day DESC",(day,))]
     if section=="collection":
-        return [row(r["day"],r["title"],r["category"],r["day"],"수집 완료",r["body"]+("\n\n나의 기록\n"+r["personal"] if r["personal"] else ""), "collection",("gift",r["title"],r["category"])) for r in store.rows("SELECT * FROM gifts WHERE claimed=1 AND deleted=0 ORDER BY day DESC")]
+        return [row(r["day"],r["title"],r["category"],r["day"],"수집 완료",r["body"]+("\n\n나의 기록\n"+r["personal"] if r["personal"] else "")+("\n\n출처\n"+r["source"] if r["source"] else ""), "collection",("gift",r["title"],r["category"])) for r in store.rows("SELECT * FROM gifts WHERE claimed=1 AND deleted=0 ORDER BY day DESC")]
     if section in ("growth","growth_mission","growth_idea"):
         return [row(r["day"]+":"+r["kind"],r["title"],"현실 미션" if r["kind"]=="mission" else "발전 아이디어",r["day"],("실천 대기","실천 완료")[r["progress"]] if r["kind"]=="mission" else ("추천됨","채택됨","구현 완료")[r["progress"]],r["body"]+"\n\n실행 단계\n"+r["action"],"growth:"+r["kind"]) for r in store.rows("SELECT * FROM growth WHERE day<=? ORDER BY day DESC,kind DESC",(day,)) if section=="growth" or r["kind"]==section.split("_")[1]]
     if section=="honor":
@@ -36,9 +46,9 @@ def records(store,day,section):
         return [row(k,t,c,"","기능 열기",b,k) for k,t,c,b in FEATURES]
     return []
 
-def read(path,nonce,fields):
+def read(path,nonce,fields,limit=4096):
     try:
-        if not path.is_file() or path.is_symlink() or path.stat().st_size>4096:return None
+        if not path.is_file() or path.is_symlink() or path.stat().st_size>limit:return None
         d=json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(d,dict) or set(d)!=set(fields)|{"protocol","nonce"} or type(d["protocol"]) is not int or d["protocol"]!=1 or d["nonce"]!=nonce:return None
         if not isinstance(d["section"],str) or d["section"] not in SECTIONS:return None
@@ -53,6 +63,7 @@ def art_for(r):
     if a and a[0]=="knowledge":return knowledge_art.illustration(a[1],a[2],1,a[3])[0]
     if a and a[0]=="gift":return collectible_art.illustration(a[1],a[2],1)
     if a and a[0]=="honor":return adventure.keepsake(6,True)
+    if r["page"]=="gift":return knowledge_art.envelope(2)
     # Original symbolic icon, not an image of the actual record.
     im=Image.new("RGB",(128,72),"#253547");d=ImageDraw.Draw(im)
     colors={"activity":"#88b8a5","notes":"#ababc9","growth:mission":"#8fbfa5","growth:idea":"#c7a6cd"}
@@ -69,7 +80,8 @@ def serve_query(folder,store,day,nonce):
     if not isinstance(q["search"],str) or len(q["search"])>100 or not isinstance(q["selected"],str) or len(q["selected"])>80 or type(q["page"]) is not int or not 0<=q["page"]<=100000 or type(q["serial"]) is not int or not 1<=q["serial"]<=100000000:return False
     rows=records(store,day,q["section"])
     term=q["search"].strip().casefold()
-    if term:rows=[r for r in rows if term in (r["title"]+" "+r["tag"]+" "+r["body"]).casefold()]
+    all_rows=rows
+    if term:rows=[r for r in rows if term in (r["title"]+" "+r["tag"]+" "+r["date"]+" "+r["body"]).casefold()]
     total=len(rows);pages=max(1,(total+SIZE-1)//SIZE);page=min(q["page"],pages-1)
     subset=rows[page*SIZE:(page+1)*SIZE]
     selected=next((r for r in subset if r["key"]==q["selected"]),subset[0] if subset else None)
@@ -81,8 +93,24 @@ def serve_query(folder,store,day,nonce):
         cards.append({k:r[k] for k in ("key","title","tag","date","status")})
     tmp=folder/"journal-art.tmp.png";atlas.save(tmp);tmp.replace(folder/"journal-art.png")
     detail={k:(selected[k][:20000] if k=="body" else selected[k]) for k in ("key","title","tag","date","status","body")} if selected else {}
-    if selected:detail.update(action_for(q["section"],selected))
-    atomic_json(folder/"journal_result.json",dict(protocol=1,nonce=nonce,serial=q["serial"],section=q["section"],day=day,page=page,pages=pages,total=total,cards=cards,detail=detail))
+    if selected:
+        detail.update(action_for(q["section"],selected))
+        if "answer" in selected:detail["answer"]=selected["answer"][:20000]
+        edit=editable(store,q["section"],selected["key"])
+        if edit:detail["edit"]=edit
+    # Unfiltered progress is derived from the same records, not new counters.
+    summary={}
+    if q["section"]=="daily":
+        daily=store.rows("SELECT learned FROM knowledge WHERE day=? AND daily=1 AND deleted=0",(day,))
+        summary={"done":sum(r["learned"] for r in daily),"target":3,"label":"오늘의 지식"}
+    elif q["section"]=="inbox":summary={"done":sum(r["status"]=="도착" for r in all_rows),"target":len(all_rows),"label":"수령 가능"}
+    elif q["section"]=="review":summary={"done":sum(r["status"]=="미개봉" for r in all_rows),"target":len(all_rows),"label":"복습 대기"}
+    elif q["section"]=="collection":
+        from . import core
+        categories={r["tag"] for r in all_rows}
+        summary={"done":len(categories),"target":len(core.GIFT_CATEGORIES),"label":"수집 분야"}
+    elif q["section"]=="library":summary={"done":len(all_rows),"target":0,"label":"발견한 지식"}
+    atomic_json(folder/"journal_result.json",dict(protocol=1,nonce=nonce,serial=q["serial"],section=q["section"],day=day,page=page,pages=pages,total=total,cards=cards,detail=detail,summary=summary))
     return True
 
 def read_open(folder,store,day,nonce):
@@ -95,6 +123,7 @@ def read_open(folder,store,day,nonce):
 
 def action_for(section,r):
     if section=="daily" and r["status"]=="학습 대기":return {"action":"learn","expected":0,"action_label":"학습 완료  +10 EXP"}
+    if section=="review" and r["status"]=="미개봉":return {"action":"review","expected":0,"action_label":"기억을 깨우는 편지"}
     if section=="inbox" and r["status"]=="도착":return {"action":"claim","expected":0,"action_label":"선물 열기  +10 EXP"}
     if section.startswith("growth"):
         status=r["status"]
@@ -112,15 +141,21 @@ def consume_action(folder,store,day,nonce):
     if type(q["serial"]) is not int or not 1<=q["serial"]<=100000000:return None
     if not isinstance(q["key"],str) or not q["key"] or len(q["key"])>80 or not isinstance(q["action"],str) or type(q["expected"]) is not int:return None
     ok=False;message="기록이 변경되었거나 이미 완료됐어요. 다시 확인해 주세요."
-    before=store.stats()
+    before=store.stats();receipt=None
     if q["day"]==day and q["section"]=="daily" and q["action"]=="learn" and q["expected"]==0:
-        rows=store.rows("SELECT id FROM knowledge WHERE CAST(id AS TEXT)=? AND day=? AND deleted=0 AND learned=0",(q["key"],day))
+        rows=store.rows("SELECT id,title,category,subcategory FROM knowledge WHERE CAST(id AS TEXT)=? AND day=? AND deleted=0 AND learned=0",(q["key"],day))
         if rows:
-            store.learn(rows[0]["id"],day);ok=True;message="지식 발견 완료"
+            store.learn(rows[0]["id"],day);ok=True;message="지식 발견 완료";receipt={"kind":"knowledge","title":rows[0]["title"],"category":rows[0]["category"],"art":("knowledge",rows[0]["title"],rows[0]["category"],rows[0]["subcategory"])}
     elif q["day"]==day and q["section"]=="inbox" and q["action"]=="claim" and q["expected"]==0:
-        rows=store.rows("SELECT title FROM gifts WHERE day=? AND day<=? AND title IS NOT NULL AND claimed=0 AND deleted=0",(q["key"],day))
+        rows=store.rows("SELECT title,category FROM gifts WHERE day=? AND day<=? AND title IS NOT NULL AND claimed=0 AND deleted=0",(q["key"],day))
         if rows:
-            store.claim(q["key"]);ok=True;message="소장품 획득 · "+rows[0]["title"]
+            store.claim(q["key"]);ok=True;message="소장품 획득 · "+rows[0]["title"];receipt={"kind":"gift","title":rows[0]["title"],"category":rows[0]["category"],"art":("gift",rows[0]["title"],rows[0]["category"])}
+    elif q["day"]==day and q["section"]=="review" and q["action"] in ("review_remembered","review_again") and q["expected"]==0:
+        rows=[r for r in store.review_rows() if r["letter_day"]==q["key"] and r["letter_day"]<=day and r["result"] is None]
+        if rows:
+            r=rows[0];ok=store.answer_review(q["key"],q["action"].removeprefix("review_"),day)
+            if ok:
+                message="복습 완료";receipt={"kind":"review","title":r["title"],"category":r["category"],"art":("knowledge",r["title"],r["category"],r["subcategory"])}
     elif q["day"]==day and q["section"] in ("growth","growth_mission","growth_idea") and q["action"]=="growth":
         record_day,sep,kind=q["key"].partition(":")
         if sep and record_day<=day and kind in ("mission","idea") and (q["section"]=="growth" or q["section"]=="growth_"+kind) and q["expected"] in (0,1):
@@ -128,5 +163,59 @@ def consume_action(folder,store,day,nonce):
             if ok:message="아이디어 채택 완료" if kind=="idea" and q["expected"]==0 else "성장 퀘스트 완료"
     delta,level_up=rpg_ui.reward_delta(before,store.stats())
     result=dict(protocol=1,nonce=nonce,serial=q["serial"],ok=ok,message=message[:200],xp=delta,level_up=level_up)
+    if receipt:
+        # Reveal only the already committed item. Use a serial-specific immutable image.
+        try:
+            im=art_for({"art":receipt.pop("art"),"page":""})
+            tmp=folder/f"receipt-{q['serial']}.tmp.png";im.save(tmp);tmp.replace(folder/f"receipt-{q['serial']}.png")
+            receipt["image"]=f"receipt-{q['serial']}.png"
+            for old in folder.glob("receipt-*.png"):
+                if old.name!=receipt["image"]:
+                    try:old.unlink()
+                    except OSError:pass
+        except (OSError,ValueError):
+            receipt.pop("art",None)
+        result["receipt"]=receipt
+    atomic_json(folder/"journal_action_result.json",result)
+    return result
+
+
+def editable(store,section,key):
+    """Send exact fields only for a selected, editable record."""
+    if section in ("daily","library"):
+        rows=store.rows("SELECT id,title,body,personal FROM knowledge WHERE CAST(id AS TEXT)=? AND learned=1 AND deleted=0",(key,))
+        kind="knowledge"
+    elif section=="collection":
+        rows=store.rows("SELECT day,title,body,personal FROM gifts WHERE day=? AND claimed=1 AND deleted=0",(key,))
+        kind="gift"
+    else:return None
+    if not rows:return None
+    r=rows[0];data={k:r[k] for k in ("title","body","personal")}
+    # Old unusually large records remain accessible in the legacy editor; no truncation.
+    if len(json.dumps(data,ensure_ascii=False).encode("utf-8"))>180000:return None
+    data["revision"]=hashlib.sha256(json.dumps(data,ensure_ascii=False,sort_keys=True).encode("utf-8")).hexdigest()
+    return data
+
+def consume_edit(folder,store,day,nonce,source_pending=()):
+    from .engine_bridge import atomic_json
+    q=read(folder/"journal_edit.json",nonce,("section","key","day","operation","revision","title","body","personal","serial"),limit=220000)
+    if not q:return None
+    if type(q["serial"]) is not int or not 1<=q["serial"]<=100000000:return None
+    if any(not isinstance(q[k],str) for k in ("key","operation","revision","title","body","personal","day")):return None
+    if len(q["key"])>80 or len(q["revision"])!=64 or q["operation"] not in ("edit","delete"):return None
+    ok=False;message="기록이 변경되었어요. 다시 열고 확인해 주세요."
+    current=editable(store,q["section"],q["key"]) if q["day"]==day else None
+    if current and current["revision"]==q["revision"]:
+        kind="gift" if q["section"]=="collection" else "knowledge"
+        key=q["key"] if kind=="gift" else int(q["key"])
+        try:
+            if q["operation"]=="delete":
+                ok=store.delete_record(kind,key);message="기록 삭제 완료 · 획득 경험치 유지"
+            elif kind=="knowledge" and key in source_pending and q["title"].strip()!=current["title"]:
+                message="출처 조회가 완료된 후 제목을 변경해 주세요."
+            else:
+                ok=store.edit_record(kind,key,q["title"],q["body"],q["personal"]);message="기록 수정 완료"
+        except ValueError as exc:message=str(exc)
+    result=dict(protocol=1,nonce=nonce,serial=q["serial"],ok=ok,message=message[:200],xp=0,level_up=False,managed=True)
     atomic_json(folder/"journal_action_result.json",result)
     return result

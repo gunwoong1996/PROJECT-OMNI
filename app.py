@@ -105,6 +105,7 @@ class Omni(tk.Tk,CloudUI):
         # Wait for the ordinary daily tick to update the KST day before
         # processing a native discovery at midnight.
         if self.day!=core.now().date().isoformat():return
+        preview.source_pending=self.source_pending
         preview.notice=("새 버전 · 설정에서 업데이트" if self.available_update else
                         "오늘의 콘텐츠 준비 중…" if self.busy else
                         "콘텐츠 확인 필요 · 기존 메뉴에서 확인" if self.generation_diagnostic else
@@ -116,7 +117,7 @@ class Omni(tk.Tk,CloudUI):
             self.close_engine_preview();self.reveal_legacy();self.status.set("Godot 연결 종료 · 기존 OMNI는 정상 이용 가능");return
         if active:
             if preview.last_action and preview.last_action.get("ok"):
-                self.sound.effect("reward")
+                if not preview.last_action.get("managed"):self.sound.effect("reward")
                 self.status.set(preview.last_action["message"])
             if preview.ready and not self._native_hidden and self.grab_current() is None:
                 self.withdraw();self._native_hidden=True

@@ -80,6 +80,30 @@ def smoke(args,require_fonts=False):
             assert s.stats()[0]==before[0]+1
             assert s.rows("SELECT learned FROM knowledge WHERE id=2")[0][0]==1
             print("Native learning action, live record refresh and EXP: PASS")
+            receipt=json.loads((p.folder/"journal_action_result.json").read_text(encoding="utf-8"))["receipt"]
+            assert receipt["kind"]=="knowledge" and (p.folder/receipt["image"]).is_file()
+            s.save(day,gift=dict(title="검증용 소장품",category="기타 수집품",body="검증 기록",source="검증"))
+            s.db.execute("INSERT OR REPLACE INTO review_letters(day,knowledge_id) VALUES (?,?)",(day,1));s.db.commit()
+            before=s.stats()
+            for name in ("journal_query.json","journal_result.json","journal_action_result.json","journal_action.json","journal_edit.json"):
+                (p.folder/name).unlink(missing_ok=True)
+            child=subprocess.Popen([*args,"--headless","--","--bridge-dir",str(p.folder),"--collection-smoke",*(["--require-fonts"] if require_fonts else [])],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace")
+            deadline=time.monotonic()+40
+            try:
+                while child.poll() is None and time.monotonic()<deadline:
+                    engine_journal.consume_action(p.folder,s,day,p.nonce)
+                    engine_journal.consume_edit(p.folder,s,day,p.nonce)
+                    engine_journal.serve_query(p.folder,s,day,p.nonce)
+                    time.sleep(.03)
+                output=child.communicate(timeout=2)[0];print(output)
+                assert child.returncode==0 and "SCRIPT ERROR" not in output and "ERROR:" not in output,f"Native collection/review failed: {child.returncode}"
+            finally:
+                if child.poll() is None:child.kill();child.wait()
+            assert s.stats()[1]==before[1]+1
+            assert s.rows("SELECT personal FROM gifts WHERE day=?",(day,))[0][0]=="Godot 수정 검증"
+            assert s.rows("SELECT result FROM review_letters WHERE day=?",(day,))[0][0]=="again"
+            assert (s.stats()[3]-before[3])*100+s.stats()[4]-before[4]==15
+            print("Native gift reveal, collection editing, review and rewards: PASS")
         finally:p.close();s.close()
 if __name__=="__main__":
     require_fonts="--require-fonts" in sys.argv
