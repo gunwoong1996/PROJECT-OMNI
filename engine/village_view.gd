@@ -57,6 +57,7 @@ func initialize(parent: Control, path: String) -> void:
 	host.text_label(self,Rect2(28,15,520,27),"✦  PROJECT : OMNI",18,GOLD,host.strong_font)
 	host.text_label(self,Rect2(28,44,500,45),"별빛 마을",32,INK,host.heading_font)
 	date_text = host.text_label(self,Rect2(564,49,527,32),"",16,MUTED)
+	button(self,Rect2(300,48,150,34),"모험 수첩",func(): host.request_page("journal"))
 	date_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	position_text = host.text_label(self,Rect2(550,15,540,26),"길을 따라 탐험",15,GOLD)
 	position_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT

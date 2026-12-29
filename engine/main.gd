@@ -10,8 +10,8 @@ const BG = Color("#0e1520")
 const HOTSPOTS = [
 	[0.36, 0.67, "책상 · 오늘의 지식", "learn"],
 	[0.76, 0.42, "망원경 · 지식 우주", "map"],
-	[0.16, 0.37, "책장 · 백과사전", "library"],
-	[0.88, 0.66, "진열장 · 소장품", "collection"],
+	[0.16, 0.37, "책장 · 백과사전", "journal:library"],
+	[0.88, 0.66, "진열장 · 소장품", "journal:collection"],
 	[0.79, 0.83, "선물 · 우편함", "gift"],
 	[0.60, 0.91, "리트리버 · 동행", "companion"],
 ]
@@ -48,6 +48,8 @@ var count_label: Label
 var connection_label: Label
 var pending = false
 var village_view
+var journal_view
+var journal_origin = "room"
 var room_nodes: Array[Node] = []
 
 func _ready() -> void:
@@ -80,10 +82,27 @@ func _ready() -> void:
 	add_child(village_view)
 	village_view.set_size(Vector2(1120,720))
 	village_view.initialize(self,folder)
+	journal_view = preload("res://journal_view.gd").new()
+	add_child(journal_view)
+	journal_view.set_size(Vector2(1120,720))
+	journal_view.initialize(self,folder)
 	if not read_state():
 		connection_label.text = "OMNI 기본 앱에서 실행해 주세요."
 		if smoke:
 			get_tree().quit(2)
+		return
+	if args.has("--journal") or args.has("--journal-smoke"):
+		show_journal("library" if args.has("--journal-smoke") else "daily")
+	if args.has("--journal-smoke"):
+		for i in range(200):
+			if not journal_view.waiting:
+				break
+			await get_tree().create_timer(0.05).timeout
+		if journal_view.detail_key != "1":
+			get_tree().quit(11)
+			return
+		journal_view.open_record(journal_view.detail_key)
+		get_tree().quit(0 if pending else 12)
 		return
 	if args.has("--village"):
 		show_village()
@@ -201,6 +220,7 @@ func build_ui() -> void:
 	place(bg, self, Rect2(0,0,1120,720))
 	text_label(self, Rect2(28,15,540,27), "✦  PROJECT : OMNI", 18, GOLD, strong_font)
 	title_label = text_label(self, Rect2(28,44,520,45), "나의 작은 서재", 32, INK, heading_font)
+	action(self, Rect2(365,48,174,34), "모험 수첩", "journal")
 	world_label = text_label(self, Rect2(565,48,527,32), "새로운 엔진 연결 중…", 17, MUTED)
 	world_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	context_label = text_label(self, Rect2(560,15,532,25), "서재에서 발견할 곳을 선택하세요", 15, GOLD)
@@ -261,10 +281,10 @@ func build_ui() -> void:
 		quest_rows.append(lab)
 	count_label = text_label(hud, Rect2(16,444,266,28), "학습 —  ·  소장 —  ·  기록 —", 13, MUTED)
 	connection_label = text_label(hud, Rect2(16,475,266,22), "연결 대기 중", 12, MUTED)
-	var labels = [["오늘의 지식","learn"],["별빛 마을","world_map"],["인생 결산","life_report"],["인생 박물관","life_museum"],["기존 OMNI로","home"]]
+	var labels = [["오늘의 지식","journal:daily"],["별빛 마을","world_map"],["인생 결산","life_report"],["인생 박물관","life_museum"],["기존 OMNI로","home"]]
 	for i in range(labels.size()):
 		action(self, Rect2(28+i*214,620,206,46), labels[i][0], labels[i][1], i == 0)
-	text_label(self, Rect2(28,681,938,23), "Godot 8.2  ·  서재와 마을을 오가며 탐험", 13, MUTED)
+	text_label(self, Rect2(28,681,938,23), "Godot 8.3  ·  서재, 마을, 모험 수첩", 13, MUTED)
 	var license_button = Button.new()
 	license_button.text = "라이선스"
 	license_button.add_theme_font_override("font", native_font)
@@ -344,14 +364,34 @@ func show_room() -> void:
 	for node in room_nodes:
 		node.show()
 
+func show_journal(section: String) -> void:
+	if pending or state.is_empty():
+		return
+	journal_origin = "village" if village_view.visible else "room"
+	village_view.leave()
+	for node in room_nodes:
+		node.hide()
+	journal_view.enter(section)
+
+func close_journal() -> void:
+	if pending:
+		return
+	journal_view.leave()
+	if journal_origin == "village":
+		show_village()
+	else:
+		show_room()
+
 func request_page(page: String) -> void:
-	if page == "world_map":
+	if page == "journal" or page.begins_with("journal:"):
+		show_journal(page.get_slice(":",1) if ":" in page else "daily")
+	elif page == "world_map":
 		show_village()
 	else:
 		send_page(page)
 
 func write_message(name: String, req: Dictionary) -> bool:
-	if name not in ["request","discovery"] or state.is_empty() or pending or folder.is_empty():
+	if name not in ["request","discovery","journal_query","journal_open"] or state.is_empty() or pending or folder.is_empty():
 		return false
 	var tmp = folder.path_join(name+".tmp")
 	var file = FileAccess.open(tmp, FileAccess.WRITE)
@@ -382,7 +422,7 @@ func _process(delta: float) -> void:
 			get_tree().quit()
 			return
 		read_state()
-	var moving = bool(state.get("animation",false)) and not pending and not village_view.visible
+	var moving = bool(state.get("animation",false)) and not pending and not village_view.visible and not journal_view.visible
 	room_material.set_shader_parameter("animated",moving)
 	if moving:
 		pulse_time += delta
@@ -397,7 +437,9 @@ func _process(delta: float) -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
-		if village_view.visible:
+		if journal_view.visible:
+			close_journal()
+		elif village_view.visible:
 			show_room()
 		else:
 			get_tree().quit()

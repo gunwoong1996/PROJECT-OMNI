@@ -1,0 +1,229 @@
+extends Control
+
+const GOLD = Color("#e2bd7c")
+const INK = Color("#f3e8d6")
+const MUTED = Color("#aab9c9")
+const EDGE = Color("#39495b")
+const SECTIONS = ["daily","library","collection","growth","honor","activity","notes","features"]
+const LABELS = ["오늘의 지식","백과사전","소장품","성장 퀘스트","명예의 전당","활동 기록","생각 기록","기능 지도"]
+const EMPTY = ["오늘의 지식을 준비해 보세요.","아직 학습한 지식이 없어요.","별빛 우편함에서 선물을 받아 보세요.","오늘의 성장 추천을 확인해 보세요.","현실에서 이룬 성취를 남겨 보세요.","오늘의 노력을 기록해 보세요.","오늘의 생각을 남겨 보세요.","기능을 찾아보세요."]
+var host
+var folder: String
+var section = "daily"
+var page = 0
+var pages = 1
+var serial = 0
+var waiting = false
+var wait_time = 0.0
+var loaded: Dictionary = {}
+var tabs: Array[Button] = []
+var cards: Array[Button] = []
+var pictures: Array[TextureRect] = []
+var titles: Array[Label] = []
+var tags: Array[Label] = []
+var badges: Array[Label] = []
+var search: LineEdit
+var count: Label
+var detail_title: Label
+var detail_meta: Label
+var body: RichTextLabel
+var prev: Button
+var next: Button
+var open_button: Button
+var manage_button: Button
+var page_label: Label
+var detail_key = ""
+
+func initialize(parent_host, path: String) -> void:
+	host = parent_host
+	folder = path
+	var bg = ColorRect.new()
+	bg.color = Color("#101923")
+	host.place(bg,self,Rect2(0,0,1120,720))
+	host.text_label(self,Rect2(28,14,400,25),"✦  PROJECT : OMNI",16,GOLD,host.strong_font)
+	host.text_label(self,Rect2(28,42,600,44),"모험 수첩",32,INK,host.heading_font)
+	button(self,Rect2(932,42,160,38),"돌아가기  ·  Esc",func():host.close_journal())
+	for i in range(SECTIONS.size()):
+		tabs.append(button(self,Rect2(28+i*134,100,126,43),LABELS[i],func():switch_section(SECTIONS[i])))
+	search = LineEdit.new()
+	search.placeholder_text = "제목·내용 검색"
+	search.max_length = 100
+	search.add_theme_font_override("font",host.native_font)
+	search.add_theme_color_override("font_color",INK)
+	search.add_theme_stylebox_override("normal",host.style(Color("#192737"),EDGE))
+	host.place(search,self,Rect2(28,159,365,38))
+	search.text_submitted.connect(func(_value):do_search())
+	button(self,Rect2(402,159,90,38),"검색",do_search)
+	button(self,Rect2(500,159,80,38),"초기화",func():search.clear();do_search())
+	count = host.text_label(self,Rect2(586,160,100,36),"",14,MUTED)
+	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	for i in range(6):
+		var tile = button(self,Rect2(28+(i%2)*330,210+int(i/2.0)*132,320,120),"",func():select_card(i))
+		tile.clip_contents = true
+		cards.append(tile)
+		var pic = TextureRect.new()
+		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		pic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		host.place(pic,tile,Rect2(10,12,116,96))
+		pictures.append(pic)
+		tags.append(host.text_label(tile,Rect2(138,10,172,24),"",12,MUTED))
+		var title = host.text_label(tile,Rect2(138,35,172,50),"",17,INK,host.strong_font)
+		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		title.max_lines_visible = 2
+		title.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+		titles.append(title)
+		badges.append(host.text_label(tile,Rect2(138,91,172,22),"",12,GOLD))
+	prev = button(self,Rect2(28,612,120,38),"이전",func():page -= 1;query(""))
+	next = button(self,Rect2(568,612,120,38),"다음",func():page += 1;query(""))
+	page_label = host.text_label(self,Rect2(155,612,406,38),"",15,MUTED)
+	page_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var pane = host.block(self,Rect2(704,159,388,491))
+	detail_meta = host.text_label(pane,Rect2(18,15,352,24),"",14,GOLD,host.strong_font)
+	detail_title = host.text_label(pane,Rect2(18,48,352,83),"",23,INK,host.heading_font)
+	detail_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	detail_title.max_lines_visible = 3
+	detail_title.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	body = RichTextLabel.new()
+	body.bbcode_enabled = false
+	body.selection_enabled = true
+	body.add_theme_font_override("normal_font",host.native_font)
+	body.add_theme_font_size_override("normal_font_size",16)
+	body.add_theme_color_override("default_color",INK)
+	body.add_theme_constant_override("line_separation",5)
+	host.place(body,pane,Rect2(18,140,352,253))
+	open_button = button(pane,Rect2(18,405,352,40),"선택 기록 열기",func():open_record(detail_key),true)
+	manage_button = button(pane,Rect2(18,451,352,30),"전체 메뉴 / 새 기록",func():open_record(""))
+	host.text_label(self,Rect2(28,675,1064,27),"모험 수첩  ·  학습 완료, 수정, 삭제 및 새 기록 작성은 기존 OMNI에서 이어집니다.",13,MUTED)
+	hide()
+	set_process(false)
+
+func button(parent: Control, rect: Rect2, title: String, callback: Callable, accent = false) -> Button:
+	var b = Button.new()
+	b.text = title
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.add_theme_font_override("font",host.strong_font)
+	b.add_theme_font_size_override("font_size",15)
+	b.add_theme_color_override("font_color",Color("#101923") if accent else INK)
+	b.add_theme_color_override("font_hover_color",INK)
+	b.add_theme_color_override("font_pressed_color",INK)
+	b.add_theme_color_override("font_disabled_color",MUTED)
+	b.add_theme_stylebox_override("normal",host.style(GOLD if accent else Color("#253549"),GOLD if accent else EDGE,8))
+	b.add_theme_stylebox_override("hover",host.style(Color("#374a60"),GOLD,8))
+	b.add_theme_stylebox_override("pressed",host.style(Color("#455970"),GOLD,8))
+	b.add_theme_stylebox_override("disabled",host.style(Color("#1b2634"),EDGE,8))
+	b.pressed.connect(callback)
+	host.place(b,parent,rect)
+	return b
+
+func enter(target: String) -> void:
+	show()
+	set_process(true)
+	switch_section(target if target in SECTIONS else "daily")
+
+func leave() -> void:
+	hide()
+	set_process(false)
+	waiting = false
+	loaded = {}
+	detail_key = ""
+	body.clear()
+
+func switch_section(target: String) -> void:
+	if waiting:
+		return
+	section = target
+	search.clear()
+	do_search()
+
+func do_search() -> void:
+	if waiting:
+		return
+	page = 0
+	query("")
+
+func query(key: String) -> void:
+	serial += 1
+	waiting = true
+	wait_time = 0.0
+	detail_key = ""
+	count.text = "불러오는 중"
+	open_button.disabled = true
+	prev.disabled = true
+	next.disabled = true
+	for i in range(tabs.size()):
+		tabs[i].add_theme_stylebox_override("normal",host.style(Color("#35485d") if SECTIONS[i]==section else Color("#253549"),GOLD if SECTIONS[i]==section else EDGE,8))
+	for c in cards:
+		c.hide()
+	detail_title.text = "기록을 불러오는 중…"
+	detail_meta.text = LABELS[SECTIONS.find(section)]
+	body.clear()
+	if not host.write_message("journal_query",{"protocol":1,"nonce":host.state.get("nonce",""),"section":section,"search":search.text,"page":page,"selected":key,"serial":serial}):
+		waiting = false
+		detail_title.text = "연결 오류 · 다시 검색해 주세요."
+
+func _process(delta: float) -> void:
+	if not waiting:
+		return
+	wait_time += delta
+	if wait_time > 10.0:
+		waiting = false
+		detail_title.text = "응답 지연 · 다시 검색해 주세요."
+		return
+	var path = folder.path_join("journal_result.json")
+	if not FileAccess.file_exists(path):
+		return
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not parsed is Dictionary or parsed.get("nonce","") != host.state.get("nonce","") or int(parsed.get("serial",0)) != serial:
+		return
+	waiting = false
+	loaded = parsed
+	render()
+
+func render() -> void:
+	page = int(loaded.page)
+	pages = int(loaded.pages)
+	count.text = "%d개" % int(loaded.total)
+	page_label.text = "%d / %d" % [page+1,pages]
+	prev.disabled = page==0
+	next.disabled = page+1>=pages
+	var detail: Dictionary = loaded.detail
+	detail_key = String(detail.get("key",""))
+	var im = Image.new()
+	var atlas: Texture2D = null
+	if im.load(folder.path_join("journal-art.png")) == OK:
+		atlas = ImageTexture.create_from_image(im)
+	for i in range(cards.size()):
+		cards[i].visible = i < loaded.cards.size()
+		if not cards[i].visible:
+			continue
+		var item: Dictionary = loaded.cards[i]
+		titles[i].text = item.title
+		tags[i].text = item.tag
+		badges[i].text = item.status
+		cards[i].tooltip_text = item.title
+		cards[i].add_theme_stylebox_override("normal",host.style(Color("#2c3f51") if item.key==detail_key else Color("#1b2939"),GOLD if item.key==detail_key else EDGE,8))
+		pictures[i].texture = null
+		if atlas != null:
+			var t = AtlasTexture.new()
+			t.atlas = atlas
+			t.region = Rect2(0,i*72,128,72)
+			pictures[i].texture = t
+	detail_title.text = String(detail.get("title",EMPTY[SECTIONS.find(section)]))
+	detail_meta.text = String(detail.get("tag",""))+"  "+String(detail.get("date",""))
+	body.text = String(detail.get("status",""))+"\n\n"+String(detail.get("body","")) if not detail.is_empty() else "새 기록을 작성하거나 다른 메뉴에서 탐험을 이어가세요."
+	body.scroll_to_line(0)
+	open_button.disabled = detail_key.is_empty()
+
+func select_card(i: int) -> void:
+	if not waiting and i < loaded.get("cards",[]).size():
+		query(String(loaded.cards[i].key))
+
+func open_record(key: String) -> void:
+	if waiting:
+		return
+	if host.write_message("journal_open",{"protocol":1,"nonce":host.state.get("nonce",""),"section":section,"key":key}):
+		host.pending = true
+		open_button.disabled = true
+		manage_button.disabled = true

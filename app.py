@@ -100,11 +100,22 @@ class Omni(tk.Tk,CloudUI):
         if not active:
             self.close_engine_preview()
             if page:
+                selected=getattr(preview,"selected_record",None)
+                if selected:
+                    section,key=selected
+                    if section=="library":self.library_selected=int(key)
+                    elif section=="collection":self.gift_selected_day=key
+                    elif section=="daily":self._daily_selected=int(key)
+                    elif section=="notes":self._note_selected=int(key)
+                    elif section=="growth":self._growth_selected=key.split(":")[0]
+                    elif section=="honor":self._honor_mode="records";self._honor_selected=key
+                    elif section=="activity":
+                        self._activity_day="전체";self._activity_category="전체";self._activity_selected=key;self._activity_view="list"
                 if page.startswith("growth:"):self.select_growth(page.split(":")[1])
                 elif page=="companion":self.open_guide("guide_home")
                 elif page in adventure.FIELD_GUIDES:self.open_guide(page)
-                elif page=="discoveries":
-                    self._adventure_mode="discoveries";self.show("adventure")
+                elif page in ("discoveries","footprints"):
+                    self._adventure_mode=page;self.show("adventure")
                 else:self.show(page)
                 self.deiconify();self.lift();self.focus_force()
             self.status.set("Godot 엔진 종료 · 기존 OMNI 화면")
@@ -164,6 +175,9 @@ class Omni(tk.Tk,CloudUI):
         self.travel_back.bind("<Button-1>",lambda e:self.return_to_space())
         self.travel_back.bind("<Return>",lambda e:self.return_to_space());self.travel_back.configure(takefocus=True)
         clockbox=tk.Frame(self.header,bg=BG);clockbox.pack(side="right")
+        journal=self.label(self.header,"✦ 모험 수첩",10,True,fg=ACC,cursor="hand2",padx=8)
+        journal.pack(side="left",padx=8);journal.configure(takefocus=True)
+        journal.bind("<Button-1>",lambda e:self.open_engine_preview("journal"));journal.bind("<Return>",lambda e:self.open_engine_preview("journal"))
         self.label(clockbox,textvariable=self.time_label,size=18,bold=True,family=DISPLAY_FONT).pack(anchor="e")
         self.label(clockbox,textvariable=self.date_label,size=9,fg=MUTED).pack(anchor="e")
         conditions=self.label(clockbox,textvariable=self.weather_label,size=9,fg=ACC,cursor="hand2")
@@ -1848,6 +1862,8 @@ class Omni(tk.Tk,CloudUI):
         can.bind("<Configure>",draw_calendar)
         tree.bind("<Double-1>",lambda e:edit())
         populate()
+        target=getattr(self,"_activity_selected",None);self._activity_selected=None
+        if target and tree.exists(target):tree.selection_set(target);tree.see(target)
     def view_skills(self):
         self.heading("인생 스킬트리","직접 설정한 스킬과 현실 활동을 연결해 성장 과정을 기록합니다.")
         rows=life_expansion.load(self.store)["skills"];activities=life.summary(self.store,self.day)["rows"]
@@ -2234,7 +2250,8 @@ class Omni(tk.Tk,CloudUI):
             next_label="실천 방법 및 완료 기준" if r["kind"]=="mission" else "첫 구현 단계"
             return f"{r['title']}\n{kind}  ·  {r['day']}  ·  {status}\n\n{r['body']}\n\n{next_label}\n{r['action']}"
         labels=[f"{r['day']} · {'현실' if r['kind']=='mission' else '가상'}\n{r['title']}" for r in rows]
-        initial=next((j for j,r in enumerate(rows) if r["day"]==self.day and not r["progress"]),0)
+        target=getattr(self,"_growth_selected",None);self._growth_selected=None
+        initial=next((j for j,r in enumerate(rows) if r["day"]==target),next((j for j,r in enumerate(rows) if r["day"]==self.day and not r["progress"]),0))
         self.list_detail(rows,labels,detail,self.advance_growth,"성장 기록",action_hint="현실 실천·실제 구현 완료 시 +10 EXP",action_state=state,initial=initial)
     def select_growth(self,kind):
         self.growth_kind=kind;self.show("growth")
@@ -2339,7 +2356,8 @@ class Omni(tk.Tk,CloudUI):
         self.generation_notice()
         rows=self.store.rows("SELECT * FROM knowledge WHERE day=? AND deleted=0 ORDER BY daily DESC,id",(self.day,))
         daily_done=self.store.rows("SELECT COUNT(*) FROM knowledge WHERE day=? AND daily=1 AND learned=1",(self.day,))[0][0]
-        initial=next((i for i,r in enumerate(rows) if not r["learned"]),0)
+        target=getattr(self,"_daily_selected",None);self._daily_selected=None
+        initial=next((i for i,r in enumerate(rows) if r["id"]==target),next((i for i,r in enumerate(rows) if not r["learned"]),0))
         self.list_detail(rows,[("✓ " if r["learned"] else "○ ")+r["title"] for r in rows],
                          self.knowledge_detail,self.learn,"학습 완료 (+10 EXP)",
                          action_hint=f"오늘 학습 {daily_done}/3 완료 · 백과사전·지식 우주 등록",
@@ -2690,7 +2708,9 @@ class Omni(tk.Tk,CloudUI):
             except ValueError as e:messagebox.showwarning("기록",str(e))
         self.button(self.content,"메모 저장 (+5 EXP)",save,True).pack(anchor="e",pady=8)
         rows=self.store.rows("SELECT * FROM notes WHERE deleted=0 ORDER BY id DESC")
-        self.list_detail(rows,[r["created"][:16].replace("T"," ")+" · "+r["body"].replace("\n"," ")[:35] for r in rows],lambda r:r["created"]+"\n\n"+r["body"],manage="note")
+        target=getattr(self,"_note_selected",None);self._note_selected=None
+        initial=next((i for i,r in enumerate(rows) if r["id"]==target),0)
+        self.list_detail(rows,[r["created"][:16].replace("T"," ")+" · "+r["body"].replace("\n"," ")[:35] for r in rows],lambda r:r["created"]+"\n\n"+r["body"],manage="note",initial=initial)
     def edit_record(self,kind,r):
         win=tk.Toplevel(self);win.title("기록 수정");win.geometry("650x560");win.minsize(480,420);win.configure(bg=BG)
         win.transient(self);win.grab_set()

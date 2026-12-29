@@ -4,8 +4,9 @@ from PIL import Image, ImageChops
 import subprocess
 import sys
 import tempfile
+import time
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from omni import core,engine_bridge,festivals
+from omni import core,engine_bridge,festivals,engine_journal
 
 def main():
     out=Path("ui-preview").resolve();out.mkdir(exist_ok=True)
@@ -25,7 +26,18 @@ def main():
                     log.unlink(missing_ok=True);target.unlink(missing_ok=True)
                     cmd=[str(binary),*driver,"--audio-driver","Dummy","--log-file",str(log),"--","--bridge-dir",str(bridge.folder),"--capture",str(target),"--capture-delay",str(delay),*extra]
                     try:
-                        r=subprocess.run(cmd,timeout=35,capture_output=True)
+                        if "--journal" in extra:
+                            for name in ("journal_query.json","journal_result.json"):(bridge.folder/name).unlink(missing_ok=True)
+                            r=subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+                            try:
+                                deadline=time.monotonic()+35
+                                while r.poll() is None and time.monotonic()<deadline:
+                                    engine_journal.serve_query(bridge.folder,s,day,bridge.nonce)
+                                    time.sleep(.03)
+                                r.communicate(timeout=2)
+                            finally:
+                                if r.poll() is None:r.kill();r.wait()
+                        else:r=subprocess.run(cmd,timeout=35,capture_output=True)
                         logs=log.read_text(errors="replace") if log.exists() else ""
                         if r.returncode==0 and target.is_file() and "SHADER ERROR" not in logs and "SCRIPT ERROR" not in logs and "ERROR:" not in logs:
                             with Image.open(target) as im:
@@ -35,6 +47,7 @@ def main():
                     except subprocess.TimeoutExpired:
                         print("Native renderer timed out",driver)
                 raise RuntimeError("CI desktop could not capture Godot viewport")
+            render(out/"godot-journal.png",2.0,("--journal",))
             target=out/"godot-room.png"
             render(target)
             motion=out/"godot-room-motion.png";render(motion,1.6)

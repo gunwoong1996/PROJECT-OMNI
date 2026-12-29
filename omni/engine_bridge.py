@@ -9,7 +9,7 @@ import sys
 import tempfile
 import time
 from PIL import Image
-from . import art, character, decor, footprints, room_growth, rpg_ui, room_animation, festivals, engine_village, adventure, daily_event
+from . import art, character, decor, footprints, room_growth, rpg_ui, room_animation, festivals, engine_village, adventure, daily_event, engine_journal
 
 ROOT=Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent.parent))
 PROTOCOL=1
@@ -71,7 +71,7 @@ class Preview:
     def __init__(self,store):
         self.store=store;self.folder=None;self.process=None;self.nonce=secrets.token_hex(24)
         self.revision=0;self.last_art=None;self.last_state=None;self.last_refresh=0
-        self.village_revision=0;self.last_village=None;self.start_node="home"
+        self.village_revision=0;self.last_village=None;self.start_node="home";self.selected_record=None
 
     def launch(self,day,phase,season,args=None,weather_code=None,start_scene="room",start_node="home"):
         args=args or command()
@@ -81,7 +81,7 @@ class Preview:
         self.start_node=start_node
         try:
             self.refresh(day,phase,season,force=True,weather_code=weather_code)
-            self.process=spawn([*args,"--","--bridge-dir",str(self.folder),*(["--village"] if start_scene=="village" else [])])
+            self.process=spawn([*args,"--","--bridge-dir",str(self.folder),*(["--"+start_scene] if start_scene in ("village","journal") else [])])
         except BaseException:
             self.close();raise
 
@@ -131,6 +131,11 @@ class Preview:
             self.close();return False,None
         if engine_village.consume_discovery(self.folder/"discovery.json",self.store,day,self.nonce,PROTOCOL):
             self.refresh(day,phase,season,force=True,weather_code=weather_code)
+        engine_journal.serve_query(self.folder,self.store,day,self.nonce)
+        opened=engine_journal.read_open(self.folder,self.store,day,self.nonce)
+        if opened:
+            page,self.selected_record=opened
+            self.close();return False,page
         page=read_request(self.folder/"request.json",self.nonce)
         if page:
             self.close();return False,page

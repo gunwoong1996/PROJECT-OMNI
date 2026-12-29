@@ -4,9 +4,10 @@ import json
 import subprocess
 import sys
 import tempfile
+import time
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from omni import core,engine_bridge,cloud_state,engine_village,discoveries
+from omni import core,engine_bridge,cloud_state,engine_village,discoveries,engine_journal
 
 def smoke(args,require_fonts=False):
     with tempfile.TemporaryDirectory() as td:
@@ -47,6 +48,20 @@ def smoke(args,require_fonts=False):
             assert cloud_state.snapshot(s)["tables"]==village_before["tables"]
             assert engine_bridge.read_request(p.folder/"request.json",p.nonce)=="world_library"
             print("Godot village movement, conversation, discovery, return, door interaction: PASS")
+            journal_before=cloud_state.snapshot(s)
+            child=subprocess.Popen([*args,"--headless","--","--bridge-dir",str(p.folder),"--journal-smoke",*(["--require-fonts"] if require_fonts else [])],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace")
+            deadline=time.monotonic()+30
+            try:
+                while child.poll() is None and time.monotonic()<deadline:
+                    engine_journal.serve_query(p.folder,s,day,p.nonce)
+                    time.sleep(.03)
+                output=child.communicate(timeout=2)[0];print(output)
+                assert child.returncode==0 and "SCRIPT ERROR" not in output and "ERROR:" not in output,"Native journal failed"
+            finally:
+                if child.poll() is None:child.kill();child.wait()
+            assert engine_journal.read_open(p.folder,s,day,p.nonce)==("library",("library","1"))
+            assert cloud_state.snapshot(s)==journal_before
+            print("Godot journal projection, selection and existing screen handoff: PASS")
         finally:p.close();s.close()
 if __name__=="__main__":
     require_fonts="--require-fonts" in sys.argv
