@@ -76,6 +76,8 @@ def restore(store,data):
             raise ValueError("발견 도감이 없는 이전 버전의 저장본입니다. 기존 기록을 보존했습니다.")
         for field in ("room_growth","knowledge_links","festivals"):
             if field in current and field not in incoming:raise ValueError("서재 확장·지식 연결·축제 기록이 없는 이전 저장본입니다. 기존 기록을 보존했습니다.")
+        if "birth_date" in current.get("festivals",{}) and "birth_date" not in incoming.get("festivals",{}):
+            raise ValueError("생년월일 정보가 없는 이전 저장본입니다. 기존 기록을 보존했습니다.")
     elif store.get(decor.KEY):raise ValueError("꾸미기 설정이 없는 이전 버전의 저장본입니다. 기존 기록을 보존했습니다.")
     if daily_event.KEY in settings:
         if not settings[daily_event.KEY]:raise ValueError("사건 기록 저장 형식 오류")

@@ -13,7 +13,7 @@ from omni import core, ai, chatgpt, local_ai, provider, updater, __version__
 from omni.art import room_image, galaxy
 from omni import knowledge_art, collectible_art, weather, knowledge, sources
 from PIL import Image, ImageTk
-from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio, world, character, decor, daily_event, adventure, solar, residents, companion, discoveries, footprints, room_growth, knowledge_links, festivals
+from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio, world, character, decor, daily_event, adventure, solar, residents, companion, discoveries, footprints, room_growth, knowledge_links, festivals, soundscape
 from omni.cloud_ui import CloudUI
 
 FONT="Malgun Gothic"
@@ -43,6 +43,7 @@ class Omni(tk.Tk,CloudUI):
         self.geometry(f"{min(1280,self.winfo_screenwidth()-45)}x{min(820,self.winfo_screenheight()-90)}")
         self.minsize(1000,650); self.configure(bg=BG)
         self.store=core.Store(core.data_dir()/"omni.sqlite3")
+        self.sound=soundscape.Soundscape()
         self.reload_device_preferences()
         self.init_cloud()
         self.busy=False; self.results=queue.Queue(); self.attempted=set(); self.login_busy=False; self.update_busy=False; self.available_update=None
@@ -58,6 +59,9 @@ class Omni(tk.Tk,CloudUI):
         self.after(150,self.poll)
         self.protocol("WM_DELETE_WINDOW",self.close)
         self.after(2200,lambda:self.check_update(silent=True))
+    def destroy(self):
+        if hasattr(self,"sound"):self.sound.close()
+        super().destroy()
     def reload_device_preferences(self):
         self.profile=chatgpt.load(); self.model=self.store.get("plan_model",ai.DEFAULT_MODEL)
         self.plan_enabled=self.store.get("plan_enabled","0")=="1"
@@ -66,6 +70,7 @@ class Omni(tk.Tk,CloudUI):
         self.local_model=self.store.get("local_model",local_ai.DEFAULT_MODEL)
         self.host_id=self.store.get("chatgpt_host_id") or chatgpt.new_host()
         self.store.set("chatgpt_host_id",self.host_id)
+        if hasattr(self,"sound"):self.sound.configure(*soundscape.preferences(self.store))
     def apply_palette(self):
         global BG,PAPER,INK,ACC,MUTED,SOFT,LINE,NAV
         BG,PAPER,INK,ACC,MUTED,SOFT,LINE,NAV=THEMES.get(self.phase,THEMES["밤"])
@@ -93,7 +98,9 @@ class Omni(tk.Tk,CloudUI):
         bg=kw.pop("bg",parent.cget("bg"))
         return tk.Label(parent,text=text,bg=bg,fg=kw.pop("fg",INK),font=(kw.pop("family",FONT),size,"bold" if bold else "normal"),**kw)
     def button(self,parent,text,command,accent=False):
-        return ttk.Button(parent,text=text,command=command,style="Accent.TButton" if accent else "TButton")
+        def invoke():
+            self.sound.effect("click");return command()
+        return ttk.Button(parent,text=text,command=invoke,style="Accent.TButton" if accent else "TButton")
     def card(self,parent,rounded=False,**kw):
         frame=tk.Frame(parent,bg=PAPER,highlightthickness=0,bd=0,**kw)
         if rounded:
@@ -141,7 +148,10 @@ class Omni(tk.Tk,CloudUI):
         self.label(self.nav,textvariable=self.cloud_mode_var,size=9,bg=NAV,fg="#C8D1DF",wraplength=184,justify="left").pack(side="bottom",anchor="w",pady=(2,0))
         self.label(self.nav,"끌어서 정렬 · 스크롤",8,bg=NAV,fg="#8E9BAD").pack(side="bottom",anchor="w",pady=3)
         mode.pack(side="bottom",fill="x",pady=(4,3))
-        self.button(self.nav,"전체 기능 도감",lambda:self.show("feature_atlas")).pack(side="bottom",fill="x",pady=(2,3))
+        shortcuts=tk.Frame(self.nav,bg=NAV);shortcuts.pack(side="bottom",fill="x",pady=(2,3))
+        for title,target in (("내 프로필","profile"),("전체 기능 도감","feature_atlas")):
+            b=self.button(shortcuts,title,lambda p=target:self.show(p));b.configure(style="Room.TButton")
+            b.pack(side="left",fill="x",expand=True,padx=1)
         outer=tk.Frame(self.nav,bg=NAV);outer.pack(fill="both",expand=True)
         canvas=tk.Canvas(outer,bg=NAV,bd=0,highlightthickness=0);canvas.pack(side="left",fill="both",expand=True)
         self.nav_canvas=canvas
@@ -248,7 +258,10 @@ class Omni(tk.Tk,CloudUI):
         mode.pack(side="bottom",fill="x",pady=(5,6));mode.configure(takefocus=True)
         mode.bind("<Button-1>",lambda e:legacy());mode.bind("<Return>",lambda e:legacy());self.nav_mode_button=mode
         self.label(self.nav,"공간을 끌어서 순서 변경",8,bg=NAV,fg="#8E9BAD").pack(side="bottom",anchor="w",pady=2)
-        self.button(self.nav,"전체 기능 도감",lambda:self.show("feature_atlas")).pack(side="bottom",fill="x",pady=(2,3))
+        shortcuts=tk.Frame(self.nav,bg=NAV);shortcuts.pack(side="bottom",fill="x",pady=(2,3))
+        for title,target in (("내 프로필","profile"),("전체 기능 도감","feature_atlas")):
+            b=self.button(shortcuts,title,lambda p=target:self.show(p));b.configure(style="Room.TButton")
+            b.pack(side="left",fill="x",expand=True,padx=1)
         outer=tk.Frame(self.nav,bg=NAV);outer.pack(fill="both",expand=True)
         canvas=tk.Canvas(outer,bg=NAV,bd=0,highlightthickness=0);canvas.pack(side="left",fill="both",expand=True)
         self.nav_canvas=canvas
@@ -326,13 +339,7 @@ class Omni(tk.Tk,CloudUI):
         head=tk.Frame(self.content,bg=BG);head.pack(fill="x")
         self.label(head,"별빛 마을 · 계절 축제",23,True).pack(side="left")
         self.button(head,"마을로",lambda:self.show("world_map")).pack(side="right")
-        def change_birthday():
-            value=simpledialog.askstring("생일 설정","월-일 (MM-DD)만 입력하세요. 비우면 생일 이벤트가 꺼집니다.",initialvalue=data["birthday"],parent=self)
-            if value is None:return
-            try:festivals.set_birthday(self.store,value.strip())
-            except ValueError as exc:messagebox.showwarning("생일 설정",str(exc),parent=self);return
-            self.show("festivals")
-        self.button(head,"생일 설정",change_birthday).pack(side="right",padx=4)
+        self.button(head,"생일 설정",lambda:self.edit_birth_date("festivals")).pack(side="right",padx=4)
         names=" · ".join(festivals.BY_KEY[k].title for k in active)
         self.label(self.content,f"{self.season} · 진행 중: {names} · 수집 {sum(bool(festivals.collected(data,f.key)) for f in festivals.ITEMS)}/7종",10,fg=MUTED,wraplength=720,justify="left").pack(anchor="w",pady=(3,6))
         grid=tk.Frame(self.content,bg=BG);grid.pack(fill="both",expand=True)
@@ -341,7 +348,7 @@ class Omni(tk.Tk,CloudUI):
         def receive(f):
             if self.day!=core.now().date().isoformat():self.show("festivals");return
             if festivals.claim(self.store,self.day,f.key):
-                self.show("festivals");self.status.set(f"축제 기념품 획득 · {f.souvenir} (EXP 변화 없음)")
+                self.show("festivals");self.sound.effect("reward");self.status.set(f"축제 기념품 획득 · {f.souvenir} (EXP 변화 없음)")
         for i,f in enumerate(festivals.ITEMS):
             dates=festivals.collected(data,f.key);available=f.key in active;done=active.get(f.key) in data["claims"]
             panel=self.card(grid,rounded=True,padx=5,pady=5);panel.grid(row=i//4,column=i%4,sticky="nsew",padx=3,pady=3)
@@ -358,7 +365,7 @@ class Omni(tk.Tk,CloudUI):
         panel=self.card(grid,rounded=True,padx=9,pady=8);panel.grid(row=1,column=3,sticky="nsew",padx=3,pady=3)
         self.label(panel,"마을의 추억",12,True,fg=ACC).pack(anchor="w")
         self.label(panel,"계절마다 한 번, 기념일마다 한 해 한 번 참여할 수 있어요. 놓쳐도 불이익은 없습니다.",10,fg=MUTED,wraplength=140,justify="left").pack(anchor="w",pady=5)
-        self.label(self.content,"가상의 계절 기념품 · 현실 업적 및 성장 점수와 별개 · 생일은 월·일만 저장",9,fg=MUTED).pack(anchor="w",pady=(4,0))
+        self.label(self.content,"가상의 계절 기념품 · 현실 업적 및 성장 점수와 별개 · 생년월일은 선택 입력 · 내 프로필에서 수정",9,fg=MUTED).pack(anchor="w",pady=(4,0))
 
     def view_feature_atlas(self):
         self.heading("전체 기능 도감","공간을 선택하고 원하는 기능으로 바로 이동하세요. 기존 탐험과 메뉴 정렬은 그대로 이용할 수 있습니다.")
@@ -424,7 +431,7 @@ class Omni(tk.Tk,CloudUI):
             if self.day!=day or core.now().date().isoformat()!=day:return False
             if not discoveries.claim(self.store,day,position):return False
             clue_text.set("발견! "+find.title+" · 도감에 등록됐어요.")
-            self.status.set("오늘의 발견 · "+find.title+" (성장 점수 변화 없음)")
+            self.sound.effect("reward");self.status.set("오늘의 발견 · "+find.title+" (성장 점수 변화 없음)")
             return True
         bar=tk.Frame(self.content,bg=BG);bar.pack(side="bottom",fill="x",pady=(6,0))
         for col in range(3):bar.columnconfigure(col,weight=1,uniform="map")
@@ -440,7 +447,7 @@ class Omni(tk.Tk,CloudUI):
             gender=appearance["gender"],rank=rank,start=getattr(self,"_village_node","home"),status=status.set,
             remember=lambda node:setattr(self,"_village_node",node),animated=self.store.get("room_animation","1")!="0",
             guide=self.open_guide,accessory=adventure.ribbon(sum(daily_event.collection(daily_event.load(self.store))[0].values())),
-            discovery_node=None if found else node,on_discovery=discovered,outfit=room_growth.outfit(appearance,state.total),season=self.season,weather_kind=festivals.weather_kind(self.weather_current,core.now()),holiday=holiday)
+            discovery_node=None if found else node,on_discovery=discovered,outfit=room_growth.outfit(appearance,state.total),season=self.season,weather_kind=festivals.weather_kind(self.weather_current,core.now()),holiday=holiday,sound=self.sound.effect)
         self.world_scene.pack(fill="both",expand=True);self.world_scene.focus_set()
     def open_guide(self,key):
         if key not in adventure.GUIDES:return
@@ -700,7 +707,7 @@ class Omni(tk.Tk,CloudUI):
         scene=world.InteriorScene(parent,space,callback or self.show,self.phase,FONT,
             gender=appearance["gender"],rank=rank,position=positions.get(space.key),status=caption.set,
             remember=lambda point:positions.__setitem__(space.key,point),
-            animated=self.store.get("room_animation","1")!="0",background=background,outfit=room_growth.outfit(appearance,state.total))
+            animated=self.store.get("room_animation","1")!="0",background=background,outfit=room_growth.outfit(appearance,state.total),sound=self.sound.effect)
         self.world_scene=scene
         scene.pack(fill="both",expand=True);scene.focus_set()
         return scene
@@ -819,9 +826,20 @@ class Omni(tk.Tk,CloudUI):
         previous=getattr(self,"page",None)
         if page=="world_map" and previous in world.BY_KEY:self._village_node=previous
         elif page=="world_map" and previous=="home_explore":self._village_node="home"
-        self.page=page;self.recolor();self._nav_auto_expand=True;self._nav_scroll_to_page=True
+        self.page=page
+        scene=soundscape.scene(page,getattr(self,"_guide_origin",None));self.sound.change(*scene)
+        if previous!=page and previous is not None:self.sound.effect("transition")
+        self.recolor();self._nav_auto_expand=True;self._nav_scroll_to_page=True
         name=world.BY_KEY[page].title if page in world.BY_KEY and page!="home" else "별빛 마을" if page=="world_map" else "캐릭터 상태" if page=="character" else "서재 꾸미기" if page=="decor" else "오늘의 사건" if page=="daily_event" else "사건 수집록" if page=="event_journal" else "모험 일지" if page=="adventure" else "별빛 마을의 주민" if page=="guide" else "서재 탐험" if page=="home_explore" else "서재 전시실" if page=="room_gallery" else "의상 꾸미기" if page=="wardrobe" else "계절 축제" if page=="festivals" else "전체 기능 도감" if page=="feature_atlas" else "지식 연결 실험실" if page in ("connections","connection_graph") else next((title for key,_,title in NAV_ITEMS if key==page),"OMNI")
         self.header_title.configure(text=name)
+        if previous!=page and previous is not None and self.store.get("room_animation","1")!="0":
+            # Fade the navigation title without introducing an input-blocking overlay.
+            token=getattr(self,"_title_transition",0)+1;self._title_transition=token
+            for step in range(5):
+                def fade(i=step,ident=token):
+                    if getattr(self,"_title_transition",0)==ident:self.header_title.configure(fg=ui_theme.mix(ACC,MUTED,i/4))
+                self.after(step*42,fade)
+        else:self._title_transition=getattr(self,"_title_transition",0)+1
         dest=world.destination(page)
         if page=="festivals":
             self.travel_back.configure(text="‹ 별빛 마을",fg=ACC);self.travel_back.pack(side="left",padx=(6,0))
@@ -847,6 +865,7 @@ class Omni(tk.Tk,CloudUI):
             except tk.TclError:pass
         self._reward_box=None
     def reward(self,before,title,detail="",ability_before=None):
+        self.sound.effect("reward")
         after=self.store.stats();delta,level_up=rpg_ui.reward_delta(before,after)
         ability_after=character.calculate(self.store,self.day) if ability_before is not None else None
         gains=character.gains(ability_before,ability_after)
@@ -1149,6 +1168,7 @@ class Omni(tk.Tk,CloudUI):
         return ImageTk.PhotoImage(im,master=master)
 
     def event_reward(self,event):
+        self.sound.effect("reward")
         self.dismiss_reward()
         box=tk.Frame(self.main,bg="#202637",highlightbackground="#D4B483",highlightthickness=2,padx=6,pady=6);self._reward_box=box
         box.place(relx=1,rely=1,x=-18,y=-36,anchor="se",width=330,height=100)
@@ -1470,13 +1490,21 @@ class Omni(tk.Tk,CloudUI):
         buttons=tk.Frame(hero,bg=PAPER);buttons.pack(side="right")
         self.button(buttons,"프로필 수정",self.edit_life_profile,True).pack(fill="x",pady=2)
         self.button(buttons,"닉네임 수정",self.edit_nickname).pack(fill="x",pady=2)
+        self.button(buttons,"생년월일 설정",self.edit_birth_date).pack(fill="x",pady=2)
         crest.configure(cursor="hand2",takefocus=True)
         crest.bind("<Button-1>",lambda e:self.show("character"));crest.bind("<Return>",lambda e:self.show("character"))
         link=self.label(hero,"캐릭터 상태 ›",9,True,fg=ACC,cursor="hand2")
         link.bind("<Button-1>",lambda e:self.show("character"));link.bind("<Return>",lambda e:self.show("character"));link.configure(takefocus=True)
         link.pack(side="right",padx=8)
         identity=tk.Frame(hero,bg=PAPER);identity.pack(side="left",fill="x",expand=True)
-        self.label(identity,self.store.get("nickname","초보 탐구자"),17,True,fg=INK,wraplength=330,justify="left").pack(anchor="w")
+        name_line=tk.Frame(identity,bg=PAPER);name_line.pack(fill="x")
+        # A single wrapping label keeps even a 24-character nickname and a
+        # birthdate readable at the minimum window size.
+        name=self.store.get("nickname","초보 탐구자")
+        born=festivals.identity(festivals.load(self.store),self.day)
+        label=self.label(name_line,f"{name}  ·  {born}",14,True,fg=INK,wraplength=330,justify="left")
+        label.pack(anchor="w",fill="x")
+        name_line.bind("<Configure>",lambda e:label.configure(wraplength=max(130,e.width-4)))
         self.label(identity,f"Lv. {lv:02}  ·  EXP {xp}/100",12,True,fg=ACC,family=DISPLAY_FONT).pack(anchor="w")
         self.label(identity,state.get("occupation") or "직업 / 하는 일을 기록해 보세요",10,fg=MUTED,wraplength=290,justify="left").pack(anchor="w")
         rpg_ui.PixelMeter(identity,xp,PAPER,ACC,SOFT,ui_theme.mix(ACC,"#ffffff",.35)).pack(fill="x",pady=(4,0))
@@ -1499,6 +1527,22 @@ class Omni(tk.Tk,CloudUI):
             t.insert("end",label+"\n","section");t.insert("end",(state.get(key) or "아직 기록하지 않음")+"\n\n")
         t.configure(state="disabled")
         self.label(right,"비공개 · 계정 기록 / 로컬 모드는 이 PC",9,fg=MUTED,wraplength=270,justify="left").pack(anchor="w",pady=(4,0))
+    def edit_birth_date(self,origin="profile"):
+        if self.cloud_pending or self.cloud_busy:return
+        data=festivals.load(self.store)
+        initial=data.get("birth_date") or (data["birthday"] if origin=="festivals" else "")
+        legacy=f"\n기존 생일: {data['birthday']} (출생연도 미설정)" if data["birthday"] and not data.get("birth_date") else ""
+        hint="생년월일 (YYYY-MM-DD), 예: 1998-02-07.\n비우면 생일 이벤트와 나이 표시가 꺼집니다." 
+        if origin=="festivals":hint+="\n월-일(MM-DD)만 입력하는 기존 방식도 가능합니다."
+        value=simpledialog.askstring("생년월일 설정",hint+legacy,initialvalue=initial,parent=self)
+        if value is None:return
+        try:
+            value=value.strip()
+            if origin=="festivals" and len(value)==5:festivals.set_birthday(self.store,value)
+            else:festivals.set_birth_date(self.store,value,self.day)
+        except (ValueError,sqlite3.Error) as exc:
+            messagebox.showwarning("생년월일 설정",str(exc),parent=self);return
+        self.show(origin);self.status.set("생년월일 설정 저장 완료")
     def edit_life_profile(self):
         win,f,actions=self.form_dialog("나의 인물도감 수정",540,560)
         values=life.load(self.store)["profile"];inputs={}
@@ -2483,6 +2527,7 @@ class Omni(tk.Tk,CloudUI):
         self.button(update_row,"업데이트 확인",self.check_update).pack(side="left")
         if self.available_update:self.button(update_row,"새 버전 설치",self.install_update,True).pack(side="left",padx=5)
         self.button(update_row,"닉네임 설정",self.edit_nickname).pack(side="right")
+        self.button(update_row,"소리 설정",self.edit_sound).pack(side="right",padx=3)
         animation_enabled=self.store.get("room_animation","1")!="0"
         def toggle_animation():
             self.store.set("room_animation","0" if animation_enabled else "1")
@@ -2537,6 +2582,33 @@ class Omni(tk.Tk,CloudUI):
             self.attempted.discard(self.day);self.status.set("설정 저장 완료");self.show("settings");self.auto()
         self.button(self.content,"저장 및 오늘의 콘텐츠 준비",save,True).pack(anchor="w",pady=10)
         self.label(self.content,f"데이터 위치: {core.data_dir()}",10,fg=MUTED).pack(anchor="w")
+    def edit_sound(self):
+        win,form,actions=self.form_dialog("OMNI 소리 설정",440,420)
+        f=tk.Frame(form,bg=PAPER);f.pack(fill="both",expand=True)
+        enabled,levels=soundscape.preferences(self.store)
+        active=tk.BooleanVar(value=enabled);values={k:tk.IntVar(value=v) for k,v in levels.items()}
+        self.label(f,"게임 사운드",15,True).pack(anchor="w")
+        ttk.Checkbutton(f,text="BGM · 환경음 · 효과음 사용",variable=active).pack(anchor="w",pady=(5,8))
+        for key,title in (("music","배경 음악"),("ambience","환경음"),("effects","효과음")):
+            row=tk.Frame(f,bg=BG);row.pack(fill="x",pady=3)
+            self.label(row,title,10,True).pack(side="left")
+            tk.Scale(row,from_=0,to=100,orient="horizontal",variable=values[key],length=225,
+                bg=BG,fg=INK,highlightthickness=0,showvalue=True).pack(side="right")
+        def apply(preview=False):
+            self.sound.configure(active.get() or preview,{k:v.get() for k,v in values.items()})
+            self.sound.change(*soundscape.scene(self.page,getattr(self,"_guide_origin",None)))
+            if preview:self.sound.effect("reward")
+            if self.sound.failed:messagebox.showwarning("소리 설정","오디오 장치를 사용할 수 없습니다. 나머지 게임 기능은 정상 이용할 수 있습니다.",parent=win)
+        def cancel():
+            self.sound.configure(enabled,levels);self.sound.change(*soundscape.scene(self.page));win.destroy()
+        def save():
+            self.store.set("sound_enabled",str(int(active.get())))
+            for key,var in values.items():self.store.set("sound_"+key,str(var.get()))
+            apply();win.destroy();self.status.set("소리 설정 저장 완료")
+        self.button(actions,"저장",save,True).pack(side="right")
+        self.button(actions,"취소",cancel).pack(side="right",padx=4)
+        self.button(actions,"미리 듣기",lambda:apply(True)).pack(side="left")
+        win.protocol("WM_DELETE_WINDOW",cancel)
     def edit_nickname(self):
         if self.busy or self.login_busy or self.update_busy or self.cloud_pending or self.cloud_busy:return
         win=tk.Toplevel(self);win.title("OMNI 닉네임");win.configure(bg=BG)
@@ -2795,7 +2867,7 @@ class Omni(tk.Tk,CloudUI):
         if (self.busy or self.login_busy or self.update_busy) and not messagebox.askyesno("종료","AI 생성 중입니다. 종료하면 이번 결과는 저장되지 않을 수 있습니다. 종료할까요?"):return
         if self.cloud_busy:return
         if not self.cloud_exit():return
-        self.dismiss_reward();self.store.close();self.destroy()
+        self.dismiss_reward();self.sound.close();self.store.close();self.destroy()
 
 if __name__=="__main__":
     if not updater.handle_helper():Omni().mainloop()

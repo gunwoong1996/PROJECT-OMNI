@@ -2,3 +2,5 @@ keyring>=25,<26
 pyinstaller>=6,<7
 PyJWT[crypto]>=2.10,<3
 Pillow>=10,<15
+
+pygame>=2.6,<3

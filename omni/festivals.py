@@ -36,6 +36,31 @@ def birthday(value):
     if d.strftime("%m-%d")!=value:raise ValueError("생일은 MM-DD 형식으로 입력해 주세요.")
     return value
 
+def birth_date(value,today=None):
+    if value=="":return ""
+    if not isinstance(value,str):raise ValueError("생년월일은 YYYY-MM-DD 형식으로 입력해 주세요.")
+    try:d=date.fromisoformat(value)
+    except ValueError:raise ValueError("생년월일은 YYYY-MM-DD 형식으로 입력해 주세요.") from None
+    if d.isoformat()!=value:raise ValueError("생년월일은 YYYY-MM-DD 형식으로 입력해 주세요.")
+    if today and d>date.fromisoformat(today):raise ValueError("미래의 생년월일은 입력할 수 없습니다.")
+    return value
+
+def age(value,today):
+    if not value:return None
+    d=date.fromisoformat(birth_date(value));t=date.fromisoformat(today)
+    if d>t:return None
+    return t.year-d.year-((t.month,t.day)<(d.month,d.day))
+
+def identity(data,today):
+    value=data.get("birth_date","")
+    if value:
+        d=date.fromisoformat(value);years=age(value,today)
+        return f"{d.year}년 {d.month}월 {d.day}일생"+(f" · 만 {years}세" if years is not None else "")
+    if data["birthday"]:
+        m,d=map(int,data["birthday"].split("-"))
+        return f"{m}월 {d}일생 · 출생연도 미설정"
+    return "생년월일 미설정"
+
 def periods(day,birth=""):
     d=date.fromisoformat(day);s=SEASONS[weather.season(d.month)]
     out={s:f"{s}:{d.year-1 if s=='winter' and d.month<3 else d.year}"}
@@ -47,8 +72,11 @@ def periods(day,birth=""):
     return out
 
 def validate(data):
-    if not isinstance(data,dict) or set(data)!={"birthday","claims"} or not isinstance(data["claims"],dict) or len(data["claims"])>7000:raise ValueError("축제 기록 오류")
+    if not isinstance(data,dict) or not {"birthday","claims"}<=set(data) or set(data)-{"birthday","claims","birth_date"} or not isinstance(data["claims"],dict) or len(data["claims"])>7000:raise ValueError("축제 기록 오류")
     birthday(data["birthday"])
+    if "birth_date" in data:
+        full=birth_date(data["birth_date"])
+        if full and full[5:]!=data["birthday"]:raise ValueError("생일과 생년월일이 일치하지 않습니다.")
     for ident,day in data["claims"].items():
         if not isinstance(ident,str) or not isinstance(day,str):raise ValueError("축제 날짜 오류")
         key,sep,year=ident.partition(":")
@@ -66,7 +94,16 @@ def load(store):
 def set_birthday(store,value):
     from . import decor
     value=birthday(value);a=decor.load(store);data=a.get("festivals",empty())
+    # Keep the full date if the legacy month/day is unchanged. An explicit
+    # change or clearing of the old setting clears the now-inconsistent year.
+    if "birth_date" in data and value!=data["birthday"]:data["birth_date"]=""
     data["birthday"]=value;a["festivals"]=data;decor.save(store,a)
+
+def set_birth_date(store,value,today):
+    from . import decor
+    full=birth_date(value,today);a=decor.load(store);data=a.get("festivals",empty())
+    data["birth_date"]=full;data["birthday"]=full[5:] if full else ""
+    a["festivals"]=data;decor.save(store,a)
 
 def claim(store,day,key):
     from . import decor

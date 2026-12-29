@@ -146,10 +146,10 @@ class VillageScene(Scene):
     key bindings, nested event loops, fullscreen capture, or state writes.
     """
     KEYS={"left":(-1,0),"a":(-1,0),"right":(1,0),"d":(1,0),"up":(0,-1),"w":(0,-1),"down":(0,1),"s":(0,1)}
-    def __init__(self,parent,callback,phase="밤",font="Malgun Gothic",gender="male",rank=0,start="home",status=None,remember=None,animated=True,guide=None,accessory=0,discovery_node=None,on_discovery=None,outfit="rank",season="봄",weather_kind="unknown",holiday=""):
+    def __init__(self,parent,callback,phase="밤",font="Malgun Gothic",gender="male",rank=0,start="home",status=None,remember=None,animated=True,guide=None,accessory=0,discovery_node=None,on_discovery=None,outfit="rank",season="봄",weather_kind="unknown",holiday="",sound=None):
         super().__init__(parent,MAP,callback,phase,font)
         self.walker=village.Walker(start);self.gender=gender;self.rank=rank;self.outfit=outfit
-        self.season=season;self.weather_kind=weather_kind;self.holiday=holiday
+        self.season=season;self.weather_kind=weather_kind;self.holiday=holiday;self.sound=sound or (lambda key:None)
         self.status=status or (lambda text:None);self.remember=remember or (lambda node:None)
         self.guide=guide;self.accessory=accessory;self.discovery_node=discovery_node;self.on_discovery=on_discovery;self.discovery_box=None;self.dog_photos={};self.npc_boxes={};self.npc_photos=[]
         self.patrols={key:residents.Patrol(key,phase) for key in adventure.FIELD_GUIDES} if guide else {}
@@ -339,7 +339,9 @@ class VillageScene(Scene):
         if self._closed:return
         t=time.monotonic();dt=min(.12,t-self._last);self._last=t
         dx=sum(self.KEYS[k][0] for k in self.held_keys);dy=sum(self.KEYS[k][1] for k in self.held_keys)
+        previous=self.walker.position
         self.walker.step(dt,(dx,dy) if dx or dy else None)
+        if self.walker.position!=previous:self.sound("step")
         if self.animated:
             for patrol in self.patrols.values():patrol.step(dt)
         self.paint();self._job=self.after(35,self.tick)
@@ -398,12 +400,12 @@ class InteriorScene(Scene):
     """
     KEYS=VillageScene.KEYS
     def __init__(self,parent,space,callback,phase="밤",font="Malgun Gothic",gender="male",rank=0,
-                 position=None,status=None,remember=None,animated=True,background=None,outfit="rank"):
+                 position=None,status=None,remember=None,animated=True,background=None,outfit="rank",sound=None):
         from . import interior
         super().__init__(parent,space,callback,phase,font)
         self.walker=interior.Walker(space.key,position);self.gender=gender;self.rank=rank;self.outfit=outfit
         self.status=status or (lambda value:None);self.remember=remember or (lambda point:None)
-        self.animated=animated;self.background=background;self.zoom=1.
+        self.animated=animated;self.background=background;self.zoom=1.;self.sound=sound or (lambda key:None)
         self.held_keys=set();self.sprite_photos={};self._sprite_key=None;self._last_caption=None
         self._job=None;self._closed=False;self._last=time.monotonic();self._entered=self._last
         self._sprite_item=None;self.configure(takefocus=True)
@@ -513,7 +515,8 @@ class InteriorScene(Scene):
         if self._closed:return
         now=time.monotonic();dt=now-self._last;self._last=now
         dx=sum(self.KEYS[k][0] for k in self.held_keys);dy=sum(self.KEYS[k][1] for k in self.held_keys)
-        if self.walker.step(dt,(dx,dy) if dx or dy else None):self.remember(self.walker.position)
+        if self.walker.step(dt,(dx,dy) if dx or dy else None):
+            self.remember(self.walker.position);self.sound("step")
         self.paint();self._job=self.after(35,self.tick)
     def key_press(self,event):
         key=event.keysym.lower()
