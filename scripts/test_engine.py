@@ -107,6 +107,7 @@ def smoke(args,require_fonts=False):
             before=s.stats();old_character=character.calculate(s,day)
             for name in ("journal_query.json","journal_result.json","journal_action_result.json","journal_activity.json","activity_serial.json"):
                 (p.folder/name).unlink(missing_ok=True)
+            (p.folder/"broken-snapshot.json").write_text('{"protocol":',encoding="utf-8")
             child=subprocess.Popen([*args,"--headless","--","--bridge-dir",str(p.folder),"--activity-smoke",*(["--require-fonts"] if require_fonts else [])],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace")
             deadline=time.monotonic()+40
             try:

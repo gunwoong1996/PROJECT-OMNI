@@ -223,7 +223,7 @@ func _process(delta: float) -> void:
 		action_elapsed += delta
 		var result_path = folder.path_join("journal_action_result.json")
 		if FileAccess.file_exists(result_path):
-			var result = JSON.parse_string(FileAccess.get_file_as_string(result_path))
+			var result = host.read_bridge_json(result_path)
 			if result is Dictionary and result.get("nonce","")==host.state.get("nonce","") and int(result.get("serial",0))==action_serial:
 				action_waiting = false
 				feedback.text = String(result.get("message",""))+("  ·  +%d EXP" % int(result.get("xp",0)) if int(result.get("xp",0))>0 else "")+("  ·  레벨 UP!" if result.get("level_up",false) else "")
@@ -267,7 +267,7 @@ func _process(delta: float) -> void:
 	var path = folder.path_join("journal_result.json")
 	if not FileAccess.file_exists(path):
 		return
-	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
+	var parsed = host.read_bridge_json(path)
 	if not parsed is Dictionary or parsed.get("nonce","") != host.state.get("nonce","") or int(parsed.get("serial",0)) != serial or parsed.get("section","") != section:
 		return
 	waiting = false

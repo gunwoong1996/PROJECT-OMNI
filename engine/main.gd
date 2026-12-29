@@ -176,6 +176,9 @@ func _ready() -> void:
 		get_tree().quit(0 if journal_view.reader.mode=="reward" and journal_view.feedback.text.contains("+5 EXP") else 26)
 		return
 	if args.has("--activity-smoke"):
+		if read_bridge_json(folder.path_join("broken-snapshot.json")) != null:
+			get_tree().quit(38)
+			return
 		show_journal("activity")
 		for i in range(200):
 			if not journal_view.waiting:break
@@ -474,14 +477,25 @@ func build_ui() -> void:
 	license_button.pressed.connect(show_license)
 	place(license_button, self, Rect2(983,675,109,30))
 
+# Atomic replacement on Windows can briefly make a file unavailable.
+# Treat an incomplete or inaccessible snapshot as a retry, not a parse error.
+func read_bridge_json(path: String, max_bytes: int = 1048576):
+	var file = FileAccess.open(path,FileAccess.READ)
+	if file == null:return null
+	if file.get_length()>max_bytes:
+		file.close()
+		return null
+	var source = file.get_as_text()
+	file.close()
+	if source.is_empty():return null
+	var parser = JSON.new()
+	if parser.parse(source)!=OK:return null
+	return parser.data
+
 func read_state() -> bool:
 	if folder.is_empty():
 		return false
-	var file = FileAccess.open(folder.path_join("state.json"), FileAccess.READ)
-	if file == null or file.get_length() > 32768:
-		return false
-	var data = JSON.parse_string(file.get_as_text())
-	file.close()
+	var data = read_bridge_json(folder.path_join("state.json"),32768)
 	if not data is Dictionary or int(data.get("protocol", 0)) != PROTOCOL or String(data.get("nonce", "")).length() != 48:
 		return false
 	if not state.is_empty() and data.get("nonce") != state.get("nonce"):
