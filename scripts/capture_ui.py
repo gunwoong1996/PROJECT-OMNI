@@ -119,6 +119,7 @@ def main():
             festivals.set_birth_date(s,"2000-06-15",day)
             snap("profile","profile")
             snap("profile-day","profile","낮")
+            snap("home-birthday","home","낮")
             snap("sound-settings","settings","낮");w.edit_sound();w.update()
             dialog=next(v for v in w.winfo_children() if isinstance(v,app.tk.Toplevel))
             dialog.geometry("440x420+20+20");w.update();time.sleep(.15);w.update()
@@ -140,6 +141,14 @@ def main():
             snap("philosophy","philosophy")
             snap("journey","journey")
             snap("proof","proof")
+            snap("museum-curation","life_museum","낮")
+            from omni import life_museum,portfolio
+            selected=[i for i in life_museum.candidates(s,day) if i.key in ("nickname","age","stat:knowledge","stat:days") or i.section=="현실 업적"][:6]
+            w.update_busy=False;w.open_museum_visitor(selected,portfolio.MODES[0]);w.update();time.sleep(.2);w.update()
+            win=w._visitor_window;x,y=win.winfo_rootx(),win.winfo_rooty()
+            ImageGrab.grab(bbox=(x,y,x+win.winfo_width(),y+win.winfo_height())).save(out/"museum-visitor.png")
+            next(v for v in win.winfo_children()[0].winfo_children()[0].winfo_children() if isinstance(v,app.tk.Button) and v.cget("text")=="관람 종료").invoke();w.update()
+
             snap("skills","skills")
             snap("honor","honor")
             records=life_expansion.load(s)["honors"]

@@ -13,7 +13,7 @@ from omni import core, ai, chatgpt, local_ai, provider, updater, __version__
 from omni.art import room_image, galaxy
 from omni import knowledge_art, collectible_art, weather, knowledge, sources
 from PIL import Image, ImageTk
-from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio, world, character, decor, daily_event, adventure, solar, residents, companion, discoveries, footprints, room_growth, knowledge_links, festivals, soundscape
+from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio, world, character, decor, daily_event, adventure, solar, residents, companion, discoveries, footprints, room_growth, knowledge_links, festivals, soundscape, life_museum
 from omni.cloud_ui import CloudUI
 
 FONT="Malgun Gothic"
@@ -386,7 +386,7 @@ class Omni(tk.Tk,CloudUI):
             ("world_library","대도서관",(("백과사전","library"),("망각 우체통","review"),("지식 연결 실험실","connections"))),
             ("world_observatory","천문대",(("지식 우주","map"),("나의 연결망","connection_graph"))),
             ("world_training","훈련장",(("캐릭터 상태","character"),("현실 성장","growth"),("활동 기록","activity"),("인생 스킬트리","skills"),("목표","journey"))),
-            ("world_museum","박물관",(("소장품 전시장","collection"),("명예의 전당","honor"),("계절 한정 도감","festivals"))),
+            ("world_museum","박물관",(("소장품 전시장","collection"),("명예의 전당","honor"),("계절 한정 도감","festivals"),("인생 박물관","life_museum"))),
             ("world_archive","인생 기록관",(("인물도감","profile"),("인생 연대기","timeline"),("나의 철학","philosophy"),("나를 증명하기","proof"))),
             ("world_map","별빛 마을",(("오늘의 사건","daily_event"),("사건 수집록","event_journal"),("발견 도감","discoveries"),("인생 발자취","footprints"),("계절 축제","festivals"))),
         )
@@ -773,6 +773,7 @@ class Omni(tk.Tk,CloudUI):
             self.label(head,space.title,23,True).pack(side="left")
             self.button(head,adventure.GUIDES[adventure.SPACE_GUIDE[key]].name+"와 대화",lambda:self.open_guide(adventure.SPACE_GUIDE[key])).pack(side="right")
 
+        if key=="world_museum":self.button(head,"나의 인생 박물관",lambda:self.show("life_museum"),True).pack(side="right",padx=5)
         caption=tk.StringVar(value="바닥 탐험");hints=tk.Frame(self.content,bg=BG);hints.pack(fill="x",pady=(3,8))
         self.interior_controls(hints,caption,lambda:self.world_scene)
         bar=tk.Frame(self.content,bg=BG);bar.pack(side="bottom",fill="x",pady=(7,0))
@@ -828,6 +829,7 @@ class Omni(tk.Tk,CloudUI):
             except Exception:self.results.put(("weather",None))
         threading.Thread(target=work,daemon=True).start()
     def auto(self):
+        if getattr(self,"_visitor_window",None) is not None:return
         if self.cloud_pending or self.cloud_busy or self.cloud_mode_unconfirmed or (self.cloud_sync and not self.cloud_sync.active):return
         if self.busy or self.login_busy or self.update_busy or not (self.plan_enabled or self.local_enabled) or self.day in self.attempted:return
         if not self.store.daily_count(self.day) or not self.store.rows("SELECT title FROM gifts WHERE day=? AND title IS NOT NULL",(self.day,)) or self.store.growth_missing(self.day):
@@ -842,7 +844,7 @@ class Omni(tk.Tk,CloudUI):
         scene=soundscape.scene(page,getattr(self,"_guide_origin",None));self.sound.change(*scene)
         if previous!=page and previous is not None:self.sound.effect("transition")
         self.recolor();self._nav_auto_expand=True;self._nav_scroll_to_page=True
-        name=world.BY_KEY[page].title if page in world.BY_KEY and page!="home" else "별빛 마을" if page=="world_map" else "캐릭터 상태" if page=="character" else "서재 꾸미기" if page=="decor" else "오늘의 사건" if page=="daily_event" else "사건 수집록" if page=="event_journal" else "모험 일지" if page=="adventure" else "별빛 마을의 주민" if page=="guide" else "서재 탐험" if page=="home_explore" else "서재 전시실" if page=="room_gallery" else "의상 꾸미기" if page=="wardrobe" else "계절 축제" if page=="festivals" else "전체 기능 도감" if page=="feature_atlas" else "지식 연결 실험실" if page in ("connections","connection_graph") else next((title for key,_,title in NAV_ITEMS if key==page),"OMNI")
+        name=world.BY_KEY[page].title if page in world.BY_KEY and page!="home" else "별빛 마을" if page=="world_map" else "캐릭터 상태" if page=="character" else "서재 꾸미기" if page=="decor" else "오늘의 사건" if page=="daily_event" else "사건 수집록" if page=="event_journal" else "모험 일지" if page=="adventure" else "별빛 마을의 주민" if page=="guide" else "서재 탐험" if page=="home_explore" else "서재 전시실" if page=="room_gallery" else "의상 꾸미기" if page=="wardrobe" else "계절 축제" if page=="festivals" else "전체 기능 도감" if page=="feature_atlas" else "나의 인생 박물관" if page=="life_museum" else "지식 연결 실험실" if page in ("connections","connection_graph") else next((title for key,_,title in NAV_ITEMS if key==page),"OMNI")
         self.header_title.configure(text=name)
         if previous!=page and previous is not None and self.store.get("room_animation","1")!="0":
             # Fade the navigation title without introducing an input-blocking overlay.
@@ -965,6 +967,9 @@ class Omni(tk.Tk,CloudUI):
         for w in (profile,identity,*identity.winfo_children()):
             w.configure(cursor="hand2");w.bind("<Button-1>",lambda e:self.show("profile"))
         crest.configure(cursor="hand2",takefocus=True);crest.bind("<Button-1>",lambda e:self.show("character"));crest.bind("<Return>",lambda e:self.show("character"))
+        born=self.label(right,festivals.identity(festivals.load(self.store),self.day),9,fg=MUTED,wraplength=216,justify="left",cursor="hand2")
+        born.pack(anchor="w",pady=(2,1));born.configure(takefocus=True)
+        born.bind("<Button-1>",lambda e:self.edit_birth_date("home"));born.bind("<Return>",lambda e:self.edit_birth_date("home"))
         ability_row=tk.Frame(right,bg=PAPER);ability_row.pack(fill="x",pady=(1,0))
         status=self.label(ability_row,f"{current.title} · {current.total:,}P",9,fg=ACC);status.pack(side="left")
         shortcut=self.label(ability_row,"능력치 ›",9,True,fg=ACC,cursor="hand2");shortcut.pack(side="right")
@@ -1129,9 +1134,30 @@ class Omni(tk.Tk,CloudUI):
             win.destroy();self.show(page);self.status.set("인생 기록 저장 완료 · 능력치 갱신")
             self.reward(before,"인생 기록 성장",ability_before=ability_before)
         self.button(actions,"저장",save,True).pack(side="right");self.button(actions,"취소",win.destroy).pack(side="right",padx=4)
-    def view_proof(self):
-        self.heading("나를 증명하기","공개할 기록만 직접 선택 · 기본 비공개 · 오프라인 HTML 포트폴리오")
-        items=portfolio.candidates(self.store,self.day)
+    def view_life_museum(self):
+        self.view_proof(museum_mode=True)
+    def open_museum_visitor(self,chosen,mode):
+        if not chosen or getattr(self,"_visitor_window",None) is not None:return
+        if self.cloud_pending or self.cloud_busy or self.busy or self.login_busy or self.update_busy:
+            messagebox.showinfo("인생 박물관","진행 중인 저장·생성·연결 작업이 끝난 후 관람 모드를 시작해 주세요.",parent=self);return
+        window=tk.Toplevel(self);window.geometry(f"{max(760,self.winfo_width())}x{max(510,self.winfo_height())}+{max(0,self.winfo_x())}+{max(0,self.winfo_y())}")
+        self._visitor_window=window
+        def close():
+            self._visitor_window=None
+            if window.winfo_exists():
+                window.grab_release();window.destroy()
+            self.deiconify();self.lift();self.auto()
+        try:
+            life_museum.Visitor(window,tuple(chosen),mode,close,FONT)
+            window.update_idletasks()
+            # Independent Toplevel, not transient: withdraw private window during viewing.
+            self.withdraw();window.deiconify();window.lift();window.grab_set()
+        except (tk.TclError,ValueError):
+            close();raise
+    def view_proof(self,museum_mode=False):
+        self.heading("나의 인생 박물관" if museum_mode else "나를 증명하기",
+            "나의 전시를 구성하세요 · 선택한 기록만 관람 화면에 표시 · 기본 비공개" if museum_mode else "공개할 기록만 직접 선택 · 기본 비공개 · 오프라인 HTML 포트폴리오")
+        items=life_museum.candidates(self.store,self.day) if museum_mode else portfolio.candidates(self.store,self.day)
         top=self.card(self.content,rounded=True,padx=10,pady=8);top.pack(fill="x",pady=(0,8))
         mode=tk.StringVar(value=portfolio.MODES[0])
         cb=ttk.Combobox(top,textvariable=mode,values=portfolio.MODES,state="readonly",width=19);cb.pack(side="left")
@@ -1146,28 +1172,57 @@ class Omni(tk.Tk,CloudUI):
             except (OSError,ValueError) as exc:messagebox.showwarning("포트폴리오",str(exc),parent=self);return
             self.status.set("선택 기록만 HTML로 저장 완료 · 웹에 게시되지 않았습니다.")
         export_btn=self.button(top,"HTML 저장",export,True);export_btn.pack(side="right");export_btn.configure(state="disabled")
+        if museum_mode:
+            visitor_btn=self.button(top,"관람 시작",lambda:self.open_museum_visitor(chosen_items(),mode.get()),True);visitor_btn.pack(side="right",padx=5);visitor_btn.configure(state="disabled")
+        else:self.button(top,"인생 박물관",lambda:self.show("life_museum")).pack(side="right",padx=5)
         split=tk.Frame(self.content,bg=BG);split.pack(fill="both",expand=True)
         left=self.card(split,rounded=True,padx=8,pady=8);left.pack(side="left",fill="both",expand=True,padx=(0,8))
         right=self.card(split,rounded=True,padx=12,pady=8);right.pack(side="right",fill="both",expand=True);right.configure(width=350);right.pack_propagate(False)
         self.label(left,"공개할 항목 선택",12,True,fg=ACC).pack(anchor="w")
-        self.label(left,"클릭하면 선택 / 해제됩니다.",9,fg=MUTED).pack(anchor="w",pady=(0,5))
+        self.label(left,"클릭하면 선택 / 해제됩니다." if not museum_mode else "검색하거나 전시관을 바꿔도 선택이 유지됩니다.",9,fg=MUTED,wraplength=320,justify="left").pack(anchor="w",pady=(0,5))
+        visible=list(items);selected_keys=set()
+        if museum_mode:
+            filters=tk.Frame(left,bg=PAPER);filters.pack(fill="x",pady=(0,5))
+            group=tk.StringVar(value="전체");query=tk.StringVar()
+            group_filter=ttk.Combobox(filters,textvariable=group,values=("전체",)+life_museum.sections(items),state="readonly",width=12)
+            group_filter.pack(side="left",padx=(0,5))
+            self.label(filters,"검색",9,fg=MUTED).pack(side="left")
+            ttk.Entry(filters,textvariable=query,width=10).pack(side="left",fill="x",expand=True,padx=(3,0))
         bottom=tk.Frame(left,bg=PAPER);bottom.pack(side="bottom",fill="x",pady=(5,0))
-        self.button(bottom,"선택 모두 해제",lambda:(box.selection_clear(0,"end"),refresh())).pack(fill="x")
+        def clear_selection():
+            selected_keys.clear();box.selection_clear(0,"end");refresh()
+        self.button(bottom,"선택 모두 해제",clear_selection).pack(fill="x")
         holder=tk.Frame(left,bg=PAPER);holder.pack(fill="both",expand=True)
         box=tk.Listbox(holder,selectmode="multiple",exportselection=False,bg=PAPER,fg=INK,selectbackground=SOFT,selectforeground=ACC,font=(FONT,10),bd=0,highlightthickness=0,activestyle="none")
         scrollbar=ttk.Scrollbar(holder,command=box.yview);scrollbar.pack(side="right",fill="y");box.configure(yscrollcommand=scrollbar.set);box.pack(fill="both",expand=True)
-        for item in items:box.insert("end",f"[{item.section}] {item.title}")
+        for item in visible:box.insert("end",f"[{item.section}] {item.title}")
         self.label(right,"공개 내용 미리보기",12,True,fg=ACC).pack(anchor="w",pady=(0,5))
         pane=tk.Frame(right,bg=PAPER);pane.pack(fill="both",expand=True)
         t=tk.Text(pane,width=1,height=1,wrap="word",bg=PAPER,fg=INK,font=(FONT,10),bd=0,padx=4,pady=4)
         sb=ttk.Scrollbar(pane,command=t.yview);sb.pack(side="right",fill="y");t.configure(yscrollcommand=sb.set);t.pack(fill="both",expand=True)
-        self.label(right,"파일은 자동 게시되지 않습니다. 이미지·비공개 메모·철학의 이전 이력은 포함하지 않습니다.",9,fg=MUTED,wraplength=300,justify="left").pack(anchor="w",pady=(4,0))
-        def chosen_items():return [items[i] for i in box.curselection()]
+        self.label(right,"이 PC에서만 관람 · 보안 잠금 아님. 별도 생년월일·메모·사진·감상 필드는 제외됩니다. 선택한 본문은 직접 확인하세요." if museum_mode else "파일은 자동 게시되지 않습니다. 이미지·비공개 메모·철학의 이전 이력은 포함하지 않습니다.",9,fg=MUTED,wraplength=300,justify="left").pack(anchor="w",pady=(4,0))
+        def chosen_items():
+            selected_keys.difference_update(i.key for i in visible)
+            selected_keys.update(visible[i].key for i in box.curselection())
+            return portfolio.selected(items,selected_keys)
+        def filter_items(*args):
+            chosen_items()
+            group_name=group.get();term=query.get().strip().casefold()
+            visible[:]=[i for i in items if (group_name=="전체" or i.section==group_name) and (not term or term in i.title.casefold() or term in i.body.casefold())]
+            box.delete(0,"end")
+            for index,item in enumerate(visible):
+                box.insert("end",f"[{item.section}] {item.title}")
+                if item.key in selected_keys:box.selection_set(index)
+            refresh()
         def refresh(e=None):
             chosen=chosen_items();count.configure(text=f"선택 {len(chosen)}개");export_btn.configure(state="normal" if chosen else "disabled")
+            if museum_mode:visitor_btn.configure(state="normal" if chosen else "disabled")
             t.configure(state="normal");t.delete("1.0","end")
             t.insert("end",portfolio.preview(chosen,mode.get()) if chosen else "선택한 항목이 없습니다.\n\n왼쪽에서 공유할 기록을 하나씩 선택하세요.");t.configure(state="disabled")
-        box.bind("<<ListboxSelect>>",refresh);cb.bind("<<ComboboxSelected>>",refresh);refresh()
+        box.bind("<<ListboxSelect>>",refresh);cb.bind("<<ComboboxSelected>>",refresh)
+        if museum_mode:
+            group_filter.bind("<<ComboboxSelected>>",filter_items);query.trace_add("write",filter_items)
+        refresh()
     def character_portrait(self,rank,size,master):
         try:im=character.portrait(rank,decor.load(self.store)["gender"]).resize((size,size),Image.Resampling.NEAREST)
         except (OSError,ValueError):im=rpg_ui.emblem(2).resize((size,size),Image.Resampling.NEAREST)
