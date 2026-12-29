@@ -1504,7 +1504,7 @@ class Omni(tk.Tk,CloudUI):
         born=festivals.identity(festivals.load(self.store),self.day)
         label=self.label(name_line,f"{name}  ·  {born}",14,True,fg=INK,wraplength=330,justify="left")
         label.pack(anchor="w",fill="x")
-        name_line.bind("<Configure>",lambda e:label.configure(wraplength=max(130,e.width-4)))
+        name_line.bind("<Configure>",lambda e,widget=label:widget.configure(wraplength=max(130,e.width-4)))
         self.label(identity,f"Lv. {lv:02}  ·  EXP {xp}/100",12,True,fg=ACC,family=DISPLAY_FONT).pack(anchor="w")
         self.label(identity,state.get("occupation") or "직업 / 하는 일을 기록해 보세요",10,fg=MUTED,wraplength=290,justify="left").pack(anchor="w")
         rpg_ui.PixelMeter(identity,xp,PAPER,ACC,SOFT,ui_theme.mix(ACC,"#ffffff",.35)).pack(fill="x",pady=(4,0))
