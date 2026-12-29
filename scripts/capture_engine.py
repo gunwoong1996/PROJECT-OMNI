@@ -23,7 +23,7 @@ def main():
                 for driver in ([],["--rendering-driver","opengl3_angle"]):
                     log=p/"native.log"
                     log.unlink(missing_ok=True);target.unlink(missing_ok=True)
-                    cmd=[str(binary),*driver,"--log-file",str(log),"--","--bridge-dir",str(bridge.folder),"--capture",str(target),"--capture-delay",str(delay)]
+                    cmd=[str(binary),*driver,"--audio-driver","Dummy","--log-file",str(log),"--","--bridge-dir",str(bridge.folder),"--capture",str(target),"--capture-delay",str(delay)]
                     try:
                         r=subprocess.run(cmd,timeout=35,capture_output=True)
                         logs=log.read_text(errors="replace") if log.exists() else ""

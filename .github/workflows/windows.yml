@@ -24,13 +24,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./scripts/build_engine.ps1
+      - name: Capture Godot native viewport
+        if: github.ref == 'refs/heads/v5-ui'
+        run: python scripts/capture_engine.py
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/v5-ui'
+        with:
+          name: OMNI-Godot-preview
+          path: ui-preview/godot-room*.png
+          if-no-files-found: error
       - name: Render UI review screenshots
         if: github.ref == 'refs/heads/v5-ui'
         run: python scripts/capture_ui.py
-      - name: Capture Godot native viewport
-        if: github.ref == 'refs/heads/v5-ui'
-        continue-on-error: true
-        run: python scripts/capture_engine.py
       - uses: actions/upload-artifact@v4
         if: github.ref == 'refs/heads/v5-ui'
         with:

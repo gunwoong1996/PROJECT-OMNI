@@ -13,7 +13,7 @@ const HOTSPOTS = [
 	[0.16, 0.37, "책장 · 백과사전", "library"],
 	[0.88, 0.66, "진열장 · 소장품", "collection"],
 	[0.79, 0.83, "선물 · 우편함", "gift"],
-	[0.67, 0.88, "리트리버 · 동행", "companion"],
+	[0.60, 0.91, "리트리버 · 동행", "companion"],
 ]
 var folder = ""
 var smoke = false
