@@ -149,7 +149,7 @@ class Omni(tk.Tk,CloudUI):
         self.label(self.nav,"끌어서 정렬 · 스크롤",8,bg=NAV,fg="#8E9BAD").pack(side="bottom",anchor="w",pady=3)
         mode.pack(side="bottom",fill="x",pady=(4,3))
         shortcuts=tk.Frame(self.nav,bg=NAV);shortcuts.pack(side="bottom",fill="x",pady=(2,3))
-        for title,target in (("내 프로필","profile"),("전체 기능 도감","feature_atlas")):
+        for title,target in (("내 프로필","profile"),("기능 도감","feature_atlas")):
             b=self.button(shortcuts,title,lambda p=target:self.show(p));b.configure(style="Room.TButton")
             b.pack(side="left",fill="x",expand=True,padx=1)
         outer=tk.Frame(self.nav,bg=NAV);outer.pack(fill="both",expand=True)
@@ -259,7 +259,7 @@ class Omni(tk.Tk,CloudUI):
         mode.bind("<Button-1>",lambda e:legacy());mode.bind("<Return>",lambda e:legacy());self.nav_mode_button=mode
         self.label(self.nav,"공간을 끌어서 순서 변경",8,bg=NAV,fg="#8E9BAD").pack(side="bottom",anchor="w",pady=2)
         shortcuts=tk.Frame(self.nav,bg=NAV);shortcuts.pack(side="bottom",fill="x",pady=(2,3))
-        for title,target in (("내 프로필","profile"),("전체 기능 도감","feature_atlas")):
+        for title,target in (("내 프로필","profile"),("기능 도감","feature_atlas")):
             b=self.button(shortcuts,title,lambda p=target:self.show(p));b.configure(style="Room.TButton")
             b.pack(side="left",fill="x",expand=True,padx=1)
         outer=tk.Frame(self.nav,bg=NAV);outer.pack(fill="both",expand=True)

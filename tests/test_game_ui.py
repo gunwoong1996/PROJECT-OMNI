@@ -669,6 +669,8 @@ class GameUiTests(unittest.TestCase):
                     w.return_to_space();w.update();self.assertEqual(w.page,"world_map")
                     shortcut=next(v for v in descendants(w.nav) if isinstance(v,ttk.Button) and v.cget("text")=="내 프로필")
                     self.assertTrue(shortcut.winfo_ismapped());self.assertGreaterEqual(shortcut.winfo_width(),shortcut.winfo_reqwidth())
+                    atlas=next(v for v in descendants(w.nav) if isinstance(v,ttk.Button) and v.cget("text")=="기능 도감")
+                    self.assertTrue(atlas.winfo_ismapped());self.assertGreaterEqual(atlas.winfo_width(),atlas.winfo_reqwidth())
                     shortcut.invoke();w.update();self.assertEqual(w.page,"profile")
                     with patch("app.simpledialog.askstring",return_value="2000-12-25"):button("생년월일 설정")
                     born=next(v for v in descendants(w.content) if isinstance(v,tk.Label) and "2000년 12월 25일생" in v.cget("text"))
