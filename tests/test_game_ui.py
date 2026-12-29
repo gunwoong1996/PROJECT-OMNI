@@ -766,6 +766,20 @@ class GameUiTests(unittest.TestCase):
                     button("인생 발자취");self.assertEqual(w._adventure_mode,"footprints")
                     button("인생 결산");self.assertEqual(w.page,"life_report")
                     w.show("feature_atlas");w.update();button("인생 기록관");button("인생 결산");self.assertEqual(w.page,"life_report")
+                    from omni import engine_bridge
+                    from unittest.mock import Mock
+                    w.show("home");w.update()
+                    w.update_busy=False
+                    fake=Mock();fake.poll.return_value=None
+                    with patch("omni.engine_bridge.command",return_value=["mock-godot"]),patch("omni.engine_bridge.spawn",return_value=fake):
+                        button("Godot 서재 베타")
+                    preview=w._engine_preview;folder=preview.folder
+                    self.assertTrue((folder/"room.png").is_file())
+                    engine_bridge.atomic_json(folder/"request.json",{"protocol":1,"nonce":preview.nonce,"page":"learn"})
+                    w.poll_engine_preview();w.update()
+                    self.assertEqual(w.page,"learn");self.assertIsNone(w._engine_preview)
+                    self.assertFalse(folder.exists())
+                    self.assertEqual(cloud_state.snapshot(w.store),before)
                     self.assertFalse(errors,errors)
             finally:w.dismiss_reward();w.store.close();w.destroy()
 

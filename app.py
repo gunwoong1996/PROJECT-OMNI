@@ -13,7 +13,7 @@ from omni import core, ai, chatgpt, local_ai, provider, updater, __version__
 from omni.art import room_image, galaxy
 from omni import knowledge_art, collectible_art, weather, knowledge, sources
 from PIL import Image, ImageTk
-from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio, world, character, decor, daily_event, adventure, solar, residents, companion, discoveries, footprints, room_growth, knowledge_links, festivals, soundscape, life_museum, life_report
+from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio, world, character, decor, daily_event, adventure, solar, residents, companion, discoveries, footprints, room_growth, knowledge_links, festivals, soundscape, life_museum, life_report, engine_bridge
 from omni.cloud_ui import CloudUI
 
 FONT="Malgun Gothic"
@@ -60,8 +60,44 @@ class Omni(tk.Tk,CloudUI):
         self.protocol("WM_DELETE_WINDOW",self.close)
         self.after(2200,lambda:self.check_update(silent=True))
     def destroy(self):
+        self.close_engine_preview()
         if hasattr(self,"sound"):self.sound.close()
         super().destroy()
+    def close_engine_preview(self):
+        preview=getattr(self,"_engine_preview",None)
+        self._engine_preview=None
+        if preview is not None:preview.close()
+    def open_engine_preview(self):
+        if self.cloud_pending or self.cloud_busy or self.update_busy or getattr(self,"_visitor_window",None):
+            self.status.set("계정 연결 또는 진행 중인 작업을 먼저 완료해 주세요.");return
+        previous=getattr(self,"_engine_preview",None)
+        if previous and previous.process and previous.process.poll() is None:
+            self.status.set("Godot 서재가 이미 열려 있습니다.");return
+        self.close_engine_preview()
+        preview=engine_bridge.Preview(self.store)
+        try:
+            preview.launch(self.day,self.phase,self.season)
+        except (OSError,RuntimeError,ValueError) as exc:
+            self.status.set("새 엔진 실행 실패 · 기존 OMNI는 그대로 이용할 수 있습니다.")
+            messagebox.showwarning("Godot 엔진 베타",str(exc))
+            return
+        self._engine_preview=preview
+        self.status.set("Godot 엔진 베타 실행 · 기존 기록과 연결됨")
+    def poll_engine_preview(self):
+        preview=getattr(self,"_engine_preview",None)
+        if preview is None:return
+        try:
+            active,page=preview.poll(self.store,self.day,self.phase,self.season,
+                self.cloud_pending or self.cloud_busy or self.update_busy or bool(getattr(self,"_visitor_window",None)))
+        except (OSError,ValueError,RuntimeError):
+            self.close_engine_preview();self.status.set("Godot 연결 종료 · 기존 OMNI는 정상 이용 가능");return
+        if not active:
+            self.close_engine_preview()
+            if page:
+                if page.startswith("growth:"):self.select_growth(page.split(":")[1])
+                else:self.show(page)
+                self.deiconify();self.lift();self.focus_force()
+            self.status.set("Godot 엔진 종료 · 기존 OMNI 화면")
     def reload_device_preferences(self):
         self.profile=chatgpt.load(); self.model=self.store.get("plan_model",ai.DEFAULT_MODEL)
         self.plan_enabled=self.store.get("plan_enabled","0")=="1"
@@ -927,6 +963,8 @@ class Omni(tk.Tk,CloudUI):
         if not self.store.daily_count(self.day) or not self.store.rows("SELECT title FROM gifts WHERE day=? AND title IS NOT NULL",(self.day,)) or self.store.growth_missing(self.day):
             self.attempted.add(self.day); self.start("daily",self.day)
     def show(self,page):
+        preview=getattr(self,"_engine_preview",None)
+        if preview is not None and preview.store is not self.store:self.close_engine_preview()
         self.dismiss_reward()
         if self.cloud_pending and page!="settings":page="settings"
         previous=getattr(self,"page",None)
@@ -1030,6 +1068,7 @@ class Omni(tk.Tk,CloudUI):
         self.label(subtitle,f"{self.season} · {self.phase} · 매일 지식 3개",10,fg=MUTED).pack(side="left")
         explore=self.button(subtitle,"서재 직접 탐험",lambda:self.show("home_explore"),True)
         explore.configure(style="Room.TButton");explore.pack(side="right")
+        native=self.button(subtitle,"Godot 서재 베타",self.open_engine_preview,True);native.configure(style="Room.TButton");native.pack(side="right",padx=(0,5))
         top=tk.Frame(self.content,bg=BG);top.pack(fill="both",expand=True)
         scene=self.card(top,rounded=True);scene.pack(side="left",fill="both",expand=True,padx=(0,12))
         scene.configure(highlightthickness=1,highlightbackground=LINE)
@@ -2932,6 +2971,7 @@ class Omni(tk.Tk,CloudUI):
             self.results.put(("generated",kind,day,result,profile,references))
         threading.Thread(target=worker,daemon=True).start()
     def poll(self):
+        self.poll_engine_preview()
         try:message=self.results.get_nowait()
         except queue.Empty:pass
         else:
@@ -2995,6 +3035,7 @@ class Omni(tk.Tk,CloudUI):
                 try:
                     if not self.cloud_exit():
                         self.update_busy=False;self.after(150,self.poll);return
+                    self.close_engine_preview()
                     updater.launch(message[1])
                     self.store.close();self.destroy();return
                 except Exception:
