@@ -56,6 +56,7 @@ def order(store):
 def destination(page):
     if page=="festivals":return None
     if page=="life_museum":return "world_museum"
+    if page=="life_report":return "world_archive"
     if page in ("room_gallery","wardrobe"):return "home"
     if page in ("connections","connection_graph"):return "world_observatory"
     return page if page in BY_KEY else "world_training" if page=="character" else "home" if page in ("decor","daily_event","event_journal","home_explore") else PAGE_SPACE.get(page)

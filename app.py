@@ -13,7 +13,7 @@ from omni import core, ai, chatgpt, local_ai, provider, updater, __version__
 from omni.art import room_image, galaxy
 from omni import knowledge_art, collectible_art, weather, knowledge, sources
 from PIL import Image, ImageTk
-from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio, world, character, decor, daily_event, adventure, solar, residents, companion, discoveries, footprints, room_growth, knowledge_links, festivals, soundscape, life_museum
+from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio, world, character, decor, daily_event, adventure, solar, residents, companion, discoveries, footprints, room_growth, knowledge_links, festivals, soundscape, life_museum, life_report
 from omni.cloud_ui import CloudUI
 
 FONT="Malgun Gothic"
@@ -387,7 +387,7 @@ class Omni(tk.Tk,CloudUI):
             ("world_observatory","천문대",(("지식 우주","map"),("나의 연결망","connection_graph"))),
             ("world_training","훈련장",(("캐릭터 상태","character"),("현실 성장","growth"),("활동 기록","activity"),("인생 스킬트리","skills"),("목표","journey"))),
             ("world_museum","박물관",(("소장품 전시장","collection"),("명예의 전당","honor"),("계절 한정 도감","festivals"),("인생 박물관","life_museum"))),
-            ("world_archive","인생 기록관",(("인물도감","profile"),("인생 연대기","timeline"),("나의 철학","philosophy"),("나를 증명하기","proof"))),
+            ("world_archive","인생 기록관",(("인물도감","profile"),("인생 연대기","timeline"),("나의 철학","philosophy"),("나를 증명하기","proof"),("인생 결산","life_report"))),
             ("world_map","별빛 마을",(("오늘의 사건","daily_event"),("사건 수집록","event_journal"),("발견 도감","discoveries"),("인생 발자취","footprints"),("계절 축제","festivals"))),
         )
         bar=tk.Frame(self.content,bg=BG);bar.pack(fill="x",pady=(0,6))
@@ -547,6 +547,7 @@ class Omni(tk.Tk,CloudUI):
         self.label(head,"모험 일지",23,True).pack(side="left")
         self.button(head,"별빛 마을",lambda:self.show("world_map")).pack(side="right")
         self.button(head,"계절 도감",lambda:self.show("festivals")).pack(side="right",padx=4)
+        self.button(head,"인생 결산",lambda:self.show("life_report"),True).pack(side="right")
         tab=tk.Frame(self.content,bg=BG);tab.pack(fill="x",pady=(7,6))
         mode=getattr(self,"_adventure_mode","today")
         def select(value):self._adventure_mode=value;self.show("adventure")
@@ -630,6 +631,96 @@ class Omni(tk.Tk,CloudUI):
         self.label(right,f"{state.next_rank[1]} · {state.total}/{state.next_rank[0]}P" if state.next_rank else "최고 성장 단계 도달",10,fg=MUTED).pack(anchor="w")
         rpg_ui.PixelMeter(right,state.rank_percent,PAPER,ACC,SOFT,LINE).pack(fill="x",pady=4)
         self.button(right,"캐릭터 상태",lambda:self.show("character")).pack(fill="x")
+    def view_life_report(self):
+        ledger=life_report.Ledger(self.store,self.day)
+        mode=getattr(self,"_report_mode","month")
+        saved=getattr(self,"_report_date",ledger.today)
+        report=ledger.report(mode,saved)
+        self._report_date=report.start
+        def select(kind,when):
+            self._report_mode=kind;self._report_date=when;self.show("life_report")
+        head=tk.Frame(self.content,bg=BG);head.pack(fill="x")
+        self.label(head,"나의 인생 결산",23,True).pack(side="left")
+        self.button(head,"인생 박물관",lambda:self.show("life_museum")).pack(side="right")
+        self.button(head,"인생 발자취",lambda:(setattr(self,"_adventure_mode","footprints"),self.show("adventure"))).pack(side="right",padx=5)
+        period=self.card(self.content,rounded=True,padx=8,pady=5);period.pack(fill="x",pady=(5,6))
+        self.button(period,"월간",lambda:select("month",report.start if mode=="month" else min(ledger.today,report.start.replace(month=ledger.today.month))),mode=="month").pack(side="left",padx=(0,4))
+        self.button(period,"연간",lambda:select("year",report.start),mode=="year").pack(side="left")
+        nav=tk.Frame(period,bg=PAPER);nav.pack(side="right")
+        prev=self.button(nav,"‹ 이전",lambda:select(mode,life_report.shift(report.start,mode,-1)));prev.pack(side="left")
+        if report.start<=life_report.anchor(ledger.earliest,mode):prev.configure(state="disabled")
+        self.label(nav,report.title,13,True,fg=ACC,width=13).pack(side="left")
+        nxt=self.button(nav,"다음 ›",lambda:select(mode,life_report.shift(report.start,mode,1)));nxt.pack(side="left")
+        if report.start>=life_report.anchor(ledger.today,mode):nxt.configure(state="disabled")
+        self.label(period,"현재 기록 기준",9,fg=MUTED).pack(side="left",padx=10)
+        s=report.current;p=report.previous
+        stats=tk.Frame(self.content,bg=BG);stats.pack(fill="x",pady=(0,6))
+        entries=(("기록한 날짜",f"{s.days:,}일",f"{p.days:,}일" if p else None),
+                 ("학습한 지식",f"{s.learn:,}개",f"{p.learn:,}개" if p else None),
+                 ("활동 시간",life_report.time_text(s.minutes),life_report.time_text(p.minutes) if p else None),
+                 ("운동 거리",f"{s.distance:,.2f}km",f"{p.distance:,.2f}km" if p else None))
+        for i,(title,value,previous) in enumerate(entries):
+            stats.columnconfigure(i,weight=1,uniform="report")
+            pane=self.card(stats,rounded=True,padx=9,pady=5);pane.grid(row=0,column=i,sticky="nsew",padx=(0,5) if i<3 else 0)
+            self.label(pane,title,10,fg=MUTED).pack(anchor="w")
+            self.label(pane,value,17 if len(value)<12 else 12,True,fg=ACC).pack(anchor="w")
+            self.label(pane,"이전 "+previous if previous is not None else "이전 비교 기록 없음",9,fg=MUTED).pack(anchor="w")
+        comparison=report.start.strftime("%Y.%m.%d")+" ~ "+report.end.strftime("%Y.%m.%d")
+        if p:comparison+="  /  비교 "+report.previous_start.strftime("%Y.%m.%d")+" ~ "+report.previous_end.strftime("%Y.%m.%d")
+        self.label(self.content,comparison,9,fg=MUTED).pack(anchor="w",pady=(0,4))
+        body=tk.Frame(self.content,bg=BG);body.pack(fill="both",expand=True)
+        left=self.card(body,rounded=True,padx=9,pady=6);left.pack(side="left",fill="both",expand=True,padx=(0,6))
+        right=self.card(body,rounded=True,padx=9,pady=6);right.pack(side="right",fill="y");right.configure(width=252);right.pack_propagate(False)
+        chart_head=tk.Frame(left,bg=PAPER);chart_head.pack(fill="x")
+        self.label(chart_head,"성장의 궤적",13,True).pack(side="left")
+        metric=getattr(self,"_report_metric","days")
+        options=ttk.Combobox(chart_head,state="readonly",values=tuple(life_report.METRICS.values()),width=11)
+        options.set(life_report.METRICS[metric]);options.pack(side="right")
+        chart=tk.Canvas(left,bg=PAPER,highlightthickness=0,height=140,width=1);chart.pack(fill="both",expand=True,pady=(4,0))
+        def draw(event=None):
+            chart.delete("all");w,h=chart.winfo_width(),chart.winfo_height()
+            if w<100 or h<62:return
+            value_key=self._report_metric if hasattr(self,"_report_metric") else "days"
+            values=[getattr(b,value_key) for b in report.buckets]
+            maximum=max(1,*values);x0=7;y0=19;baseline=h-22
+            span=(w-14)/len(values);space=baseline-y0
+            for part in (.0,.5,1.0):
+                y=baseline-space*part;chart.create_line(x0,y,w-7,y,fill=LINE,dash=(2,3) if part else ())
+            for i,(b,n) in enumerate(zip(report.buckets,values)):
+                x=x0+span*(i+.5);bw=max(3,min(28,span*.54))
+                if b.future:
+                    chart.create_line(x-bw/2,baseline-2,x+bw/2,baseline-2,fill=MUTED,dash=(2,3))
+                else:
+                    top=baseline-max(2,space*n/maximum) if n else baseline-2
+                    chart.create_rectangle(x-bw/2,top,x+bw/2,baseline,fill=ACC if n else SOFT,outline="")
+                    label=f"{n/1000:.1f}k" if n>=1000 and span<58 else f"{n:,}"
+                    chart.create_text(x,max(9,top-8),text=label,fill=INK if n else MUTED,font=(FONT,8))
+                chart.create_text(x,baseline+11,text=b.label,fill=MUTED,font=(FONT,8))
+            chart._report_values=tuple(values)
+        def change(event=None):
+            self._report_metric=next(k for k,name in life_report.METRICS.items() if name==options.get());draw()
+            unit.configure(text="단위: "+{"days":"일","learn":"개","minutes":"분"}[self._report_metric]+" · 점선: 아직 오지 않은 기간")
+        chart.bind("<Configure>",draw)
+        unit=self.label(left,"단위: "+{"days":"일","learn":"개","minutes":"분"}[metric]+" · 점선: 아직 오지 않은 기간",9,fg=MUTED);unit.pack(anchor="w")
+        options.bind("<<ComboboxSelected>>",change)
+        self.label(right,"활동 분야",13,True).pack(anchor="w")
+        self.label(right,"직접 기록한 횟수 / 시간",9,fg=MUTED).pack(anchor="w")
+        breakdown=tk.Canvas(right,bg=PAPER,highlightthickness=0,width=1,height=1);breakdown.pack(fill="both",expand=True,pady=(3,0))
+        def draw_breakdown(event=None):
+            breakdown.delete("all");w,h=breakdown.winfo_width(),breakdown.winfo_height()
+            if w<100 or h<100:return
+            row=h/len(s.categories);maximum=max(1,*(minutes for _,_,minutes in s.categories))
+            for i,(name,count,minutes) in enumerate(s.categories):
+                y=i*row;bar_y=y+row-5
+                breakdown.create_text(1,y+min(9,row*.35),text=name,anchor="w",fill=INK,font=(FONT,9,"bold"))
+                breakdown.create_text(w-2,y+min(9,row*.35),text=f"{count:,}회 · {life_report.time_text(minutes)}",anchor="e",fill=MUTED,font=(FONT,9))
+                breakdown.create_rectangle(2,bar_y,w-2,bar_y+3,fill=SOFT,outline="")
+                if minutes:breakdown.create_rectangle(2,bar_y,2+(w-4)*minutes/maximum,bar_y+3,fill=ACC,outline="")
+        breakdown.bind("<Configure>",draw_breakdown)
+        bottom=self.card(self.content,rounded=True,padx=9,pady=5);bottom.pack(fill="x",pady=(6,0))
+        self.label(bottom,f"최장 연속 {s.streak:,}일  ·  생각 {s.notes:,}개  ·  복습 {s.review:,}회  ·  연대기·업적·목표 {s.achievements:,}개  ·  마을 활동 {s.virtual_days:,}일",10,True,fg=ACC).pack(anchor="w")
+        self.label(bottom,"기록 수정·삭제 시 다시 계산 · 획득/성장 완료 날짜가 없는 기록 및 과거 EXP는 제외",9,fg=MUTED).pack(anchor="w")
+
     def view_footprints(self):
         from datetime import date
         elapsed=footprints.clock(self.store,self.day);today=elapsed.today
@@ -774,6 +865,7 @@ class Omni(tk.Tk,CloudUI):
             self.button(head,adventure.GUIDES[adventure.SPACE_GUIDE[key]].name+"와 대화",lambda:self.open_guide(adventure.SPACE_GUIDE[key])).pack(side="right")
 
         if key=="world_museum":self.button(head,"나의 인생 박물관",lambda:self.show("life_museum"),True).pack(side="right",padx=5)
+        if key=="world_archive":self.button(head,"인생 결산",lambda:self.show("life_report"),True).pack(side="right",padx=5)
         caption=tk.StringVar(value="바닥 탐험");hints=tk.Frame(self.content,bg=BG);hints.pack(fill="x",pady=(3,8))
         self.interior_controls(hints,caption,lambda:self.world_scene)
         bar=tk.Frame(self.content,bg=BG);bar.pack(side="bottom",fill="x",pady=(7,0))
@@ -844,7 +936,7 @@ class Omni(tk.Tk,CloudUI):
         scene=soundscape.scene(page,getattr(self,"_guide_origin",None));self.sound.change(*scene)
         if previous!=page and previous is not None:self.sound.effect("transition")
         self.recolor();self._nav_auto_expand=True;self._nav_scroll_to_page=True
-        name=world.BY_KEY[page].title if page in world.BY_KEY and page!="home" else "별빛 마을" if page=="world_map" else "캐릭터 상태" if page=="character" else "서재 꾸미기" if page=="decor" else "오늘의 사건" if page=="daily_event" else "사건 수집록" if page=="event_journal" else "모험 일지" if page=="adventure" else "별빛 마을의 주민" if page=="guide" else "서재 탐험" if page=="home_explore" else "서재 전시실" if page=="room_gallery" else "의상 꾸미기" if page=="wardrobe" else "계절 축제" if page=="festivals" else "전체 기능 도감" if page=="feature_atlas" else "나의 인생 박물관" if page=="life_museum" else "지식 연결 실험실" if page in ("connections","connection_graph") else next((title for key,_,title in NAV_ITEMS if key==page),"OMNI")
+        name=world.BY_KEY[page].title if page in world.BY_KEY and page!="home" else "별빛 마을" if page=="world_map" else "캐릭터 상태" if page=="character" else "서재 꾸미기" if page=="decor" else "오늘의 사건" if page=="daily_event" else "사건 수집록" if page=="event_journal" else "모험 일지" if page=="adventure" else "별빛 마을의 주민" if page=="guide" else "서재 탐험" if page=="home_explore" else "서재 전시실" if page=="room_gallery" else "의상 꾸미기" if page=="wardrobe" else "계절 축제" if page=="festivals" else "전체 기능 도감" if page=="feature_atlas" else "나의 인생 박물관" if page=="life_museum" else "인생 결산" if page=="life_report" else "지식 연결 실험실" if page in ("connections","connection_graph") else next((title for key,_,title in NAV_ITEMS if key==page),"OMNI")
         self.header_title.configure(text=name)
         if previous!=page and previous is not None and self.store.get("room_animation","1")!="0":
             # Fade the navigation title without introducing an input-blocking overlay.

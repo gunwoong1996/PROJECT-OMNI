@@ -1,7 +1,7 @@
 """Explicitly curated, offline exhibits. Viewer receives only immutable selected records."""
 import tkinter as tk
 from tkinter import ttk
-from . import portfolio, life, festivals, world
+from . import portfolio, life, festivals, world, life_report
 from PIL import Image, ImageTk
 
 TITLE="나의 인생 박물관"
@@ -24,6 +24,10 @@ def candidates(store,today):
     for r in reversed(life.load(store)["activities"]):
         items.append(portfolio.Item("activity:"+r["id"],"활동의 발자취",r["title"],
             f"{r['day']} · {r['category']} · {r['minutes']}분"+(f" · {r['km']:.2f}km" if r["km"] else "")+" · 자기 기록"))
+    ledger=life_report.Ledger(store,today)
+    for mode in life_report.MODES:
+        report=ledger.report(mode,ledger.today)
+        items.append(portfolio.Item("report:"+mode,"인생 결산",report.title+" 인생 결산",life_report.exhibit(report)))
     return items
 
 def sections(items):

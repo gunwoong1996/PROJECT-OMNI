@@ -141,6 +141,9 @@ def main():
             snap("philosophy","philosophy")
             snap("journey","journey")
             snap("proof","proof")
+            snap("report-month","life_report","낮")
+            w._report_mode="year";w._report_metric="minutes";snap("report-year","life_report")
+            w._report_mode="month";w._report_metric="days"
             snap("museum-curation","life_museum","낮")
             from omni import life_museum,portfolio
             selected=[i for i in life_museum.candidates(s,day) if i.key in ("nickname","age","stat:knowledge","stat:days") or i.section=="현실 업적"][:6]

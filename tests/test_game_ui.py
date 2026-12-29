@@ -738,6 +738,34 @@ class GameUiTests(unittest.TestCase):
                     self.assertIsNone(w._visitor_window);self.assertEqual(w.state(),"normal")
                     self.assertEqual(cloud_state.snapshot(w.store),before)
                     button("선택 모두 해제");self.assertTrue(start.instate(["disabled"]))
+                    from datetime import date
+                    # Entry from the record hall, period switching, metric selection and no data writes.
+                    life.put_activity(w.store,"2026-11-20","운동","지난달 러닝",50,8,"",w.day)
+                    before=cloud_state.snapshot(w.store)
+                    w.show("world_archive");w.update();button("인생 결산")
+                    self.assertEqual(w.page,"life_report")
+                    self.assertEqual(w._report_date,date(2026,12,1))
+                    self.assertTrue(any(isinstance(v,tk.Label) and v.cget("text")=="2026년 12월" for v in descendants(w.content)))
+                    charts=[v for v in descendants(w.content) if isinstance(v,tk.Canvas) and hasattr(v,"_report_values")]
+                    self.assertEqual(len(charts),1);self.assertEqual(sum(charts[0]._report_values),1)
+                    selector=next(v for v in descendants(w.content) if isinstance(v,ttk.Combobox) and "활동 시간" in v.cget("values"))
+                    selector.set("활동 시간");selector.event_generate("<<ComboboxSelected>>");w.update()
+                    self.assertEqual(sum(charts[0]._report_values),45)
+                    button("‹ 이전");self.assertEqual(w._report_date,date(2026,11,1))
+                    button("다음 ›");self.assertEqual(w._report_date,date(2026,12,1))
+                    button("연간");self.assertEqual(w._report_date,date(2026,1,1))
+                    charts=[v for v in descendants(w.content) if isinstance(v,tk.Canvas) and hasattr(v,"_report_values")]
+                    self.assertEqual(len(charts[0]._report_values),12);self.assertEqual(sum(charts[0]._report_values),95)
+                    for v in descendants(w.content):
+                        if isinstance(v,ttk.Button) and v.winfo_ismapped():
+                            self.assertGreaterEqual(v.winfo_width(),v.winfo_reqwidth(),v.cget("text"))
+                            self.assertGreaterEqual(v.winfo_height(),v.winfo_reqheight(),v.cget("text"))
+                            self.assertLessEqual(v.winfo_rooty()+v.winfo_height(),w.footer.winfo_rooty())
+                    button("월간");self.assertEqual(w._report_date,date(2026,12,1))
+                    self.assertEqual(cloud_state.snapshot(w.store),before)
+                    button("인생 발자취");self.assertEqual(w._adventure_mode,"footprints")
+                    button("인생 결산");self.assertEqual(w.page,"life_report")
+                    w.show("feature_atlas");w.update();button("인생 기록관");button("인생 결산");self.assertEqual(w.page,"life_report")
                     self.assertFalse(errors,errors)
             finally:w.dismiss_reward();w.store.close();w.destroy()
 
