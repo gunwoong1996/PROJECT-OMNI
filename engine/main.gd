@@ -47,6 +47,8 @@ var xp_bar: ProgressBar
 var count_label: Label
 var connection_label: Label
 var pending = false
+var village_view
+var room_nodes: Array[Node] = []
 
 func _ready() -> void:
 	var args = OS.get_cmdline_user_args()
@@ -73,10 +75,24 @@ func _ready() -> void:
 	ui_theme.default_font_size = 15
 	theme = ui_theme
 	build_ui()
+	room_nodes.assign(get_children())
+	village_view = preload("res://village_view.gd").new()
+	add_child(village_view)
+	village_view.set_size(Vector2(1120,720))
+	village_view.initialize(self,folder)
 	if not read_state():
 		connection_label.text = "OMNI 기본 앱에서 실행해 주세요."
 		if smoke:
 			get_tree().quit(2)
+		return
+	if args.has("--village"):
+		show_village()
+		if args.has("--walk-demo") and not capture_path.is_empty():
+			village_view.demo_move = true
+			village_view.travel("central")
+	if args.has("--village-smoke"):
+		await get_tree().process_frame
+		get_tree().quit(0 if village_smoke() else 10)
 		return
 	if not capture_path.is_empty():
 		var delay_idx = args.find("--capture-delay")
@@ -248,7 +264,7 @@ func build_ui() -> void:
 	var labels = [["오늘의 지식","learn"],["별빛 마을","world_map"],["인생 결산","life_report"],["인생 박물관","life_museum"],["기존 OMNI로","home"]]
 	for i in range(labels.size()):
 		action(self, Rect2(28+i*214,620,206,46), labels[i][0], labels[i][1], i == 0)
-	text_label(self, Rect2(28,681,938,23), "Godot 서재 8.1  ·  메뉴 선택 시 기존 OMNI에서 이어서 진행", 13, MUTED)
+	text_label(self, Rect2(28,681,938,23), "Godot 8.2  ·  서재와 마을을 오가며 탐험", 13, MUTED)
 	var license_button = Button.new()
 	license_button.text = "라이선스"
 	license_button.add_theme_font_override("font", native_font)
@@ -283,6 +299,8 @@ func read_state() -> bool:
 			room_material.set_shader_parameter(pair[0],images[pair[1]])
 		last_revision = revision
 	state = data
+	if not village_view.sync_state(state):
+		return false
 	room_material.set_shader_parameter("night",state.get("phase","") == "밤")
 	room_material.set_shader_parameter("weather",1 if state.get("weather","") == "rain" else (2 if state.get("weather","") == "snow" else 0))
 	identity_label.text = String(state.get("identity",""))
@@ -314,19 +332,42 @@ func read_state() -> bool:
 			b.disabled = false
 	return true
 
-func request_page(page: String) -> void:
-	if state.is_empty() or pending or folder.is_empty():
+func show_village() -> void:
+	if state.is_empty() or pending or village_view.walker == null:
 		return
-	var req = {"protocol":PROTOCOL,"nonce":state["nonce"],"page":page}
-	var tmp = folder.path_join("request.tmp")
+	for node in room_nodes:
+		node.hide()
+	village_view.enter()
+
+func show_room() -> void:
+	village_view.leave()
+	for node in room_nodes:
+		node.show()
+
+func request_page(page: String) -> void:
+	if page == "world_map":
+		show_village()
+	else:
+		send_page(page)
+
+func write_message(name: String, req: Dictionary) -> bool:
+	if name not in ["request","discovery"] or state.is_empty() or pending or folder.is_empty():
+		return false
+	var tmp = folder.path_join(name+".tmp")
 	var file = FileAccess.open(tmp, FileAccess.WRITE)
 	if file == null:
 		connection_label.text = "연결 오류 · 기존 창으로 돌아가세요."
-		return
+		return false
 	file.store_string(JSON.stringify(req))
 	file.close()
-	if DirAccess.rename_absolute(tmp, folder.path_join("request.json")) != OK:
+	if DirAccess.rename_absolute(tmp, folder.path_join(name+".json")) != OK:
 		connection_label.text = "이동 요청 실패 · 다시 시도해 주세요."
+		return false
+	return true
+
+func send_page(page: String) -> void:
+	var req = {"protocol":PROTOCOL,"nonce":state.get("nonce",""),"page":page}
+	if not write_message("request",req):
 		return
 	pending = true
 	for b in controls:
@@ -341,7 +382,7 @@ func _process(delta: float) -> void:
 			get_tree().quit()
 			return
 		read_state()
-	var moving = bool(state.get("animation",false)) and not pending
+	var moving = bool(state.get("animation",false)) and not pending and not village_view.visible
 	room_material.set_shader_parameter("animated",moving)
 	if moving:
 		pulse_time += delta
@@ -356,7 +397,10 @@ func _process(delta: float) -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
-		get_tree().quit()
+		if village_view.visible:
+			show_room()
+		else:
+			get_tree().quit()
 
 func show_license() -> void:
 	var dialog = AcceptDialog.new()
@@ -373,3 +417,48 @@ func show_license() -> void:
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.close_requested.connect(dialog.queue_free)
 	dialog.popup_centered()
+
+func village_smoke() -> bool:
+	# Exercise real graph motion, door signal, native-to-existing transition and discovery request.
+	show_village()
+	if not village_view.visible or village_view.board == null or village_view.sprites == null:
+		return false
+	var w = village_view.walker
+	var initial: Vector2 = w.pos()
+	w.step(0.12,Vector2.RIGHT)
+	if w.pos().distance_to(initial)<1.0:
+		return false
+	var discovery: Dictionary = village_view.meta.discovery
+	if not discovery.found:
+		w.go(discovery.node)
+		for i in range(1000):
+			w.step(0.1)
+			village_view.update_dog()
+			if not w.automatic:
+				break
+		if not village_view.near_discovery() or w.pos().distance_to(village_view.dog_pos)>32.0:
+			return false
+		village_view.discover()
+		if not FileAccess.file_exists(folder.path_join("discovery.json")):
+			return false
+	village_view.start_talk(0)
+	var old = village_view.dialogue_body.text
+	village_view.next_line()
+	if village_view.dialogue_body.text == old:
+		return false
+	show_room()
+	if village_view.visible:
+		return false
+	show_village()
+	w.go("world_library")
+	for i in range(1000):
+		w.step(0.1)
+		if not w.automatic:
+			break
+	if village_view.near_door() != "world_library":
+		return false
+	for b in village_view.controls:
+		if not Rect2(0,0,1120,720).encloses(b.get_global_rect()):
+			return false
+	village_view.interact()
+	return pending

@@ -31,7 +31,7 @@ jobs:
         if: github.ref == 'refs/heads/v5-ui'
         with:
           name: OMNI-Godot-preview
-          path: ui-preview/godot-room*.png
+          path: ui-preview/godot-*.png
           if-no-files-found: error
       - name: Render UI review screenshots
         if: github.ref == 'refs/heads/v5-ui'

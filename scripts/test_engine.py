@@ -6,7 +6,7 @@ import sys
 import tempfile
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from omni import core,engine_bridge,cloud_state
+from omni import core,engine_bridge,cloud_state,engine_village,discoveries
 
 def smoke(args,require_fonts=False):
     with tempfile.TemporaryDirectory() as td:
@@ -33,6 +33,20 @@ def smoke(args,require_fonts=False):
             assert proc.returncode==0 and "SCRIPT ERROR" not in proc.stdout+proc.stderr and "ERROR:" not in proc.stdout+proc.stderr,"Static room failed"
             assert engine_bridge.read_request(p.folder/"request.json",p.nonce)=="learn"
             print("Godot native scene, animated/static mode, live snapshot, action bridge: PASS")
+            # Native village traverses the real graph, sends an explicit discovery
+            # and enters an existing building without direct database access.
+            s.set("room_animation","1")
+            p.refresh(day,"밤","겨울",force=True,weather_code=71)
+            village_before=cloud_state.snapshot(s)
+            proc=subprocess.run([*args,"--headless","--","--bridge-dir",str(p.folder),"--village-smoke",*(["--require-fonts"] if require_fonts else [])],timeout=40,capture_output=True,text=True,encoding="utf-8",errors="replace")
+            print(proc.stdout,proc.stderr)
+            assert proc.returncode==0 and "SCRIPT ERROR" not in proc.stdout+proc.stderr and "ERROR:" not in proc.stdout+proc.stderr,"Native village failed"
+            assert cloud_state.snapshot(s)==village_before
+            assert engine_village.consume_discovery(p.folder/"discovery.json",s,day,p.nonce,engine_bridge.PROTOCOL)
+            assert day in discoveries.load(s)["days"]
+            assert cloud_state.snapshot(s)["tables"]==village_before["tables"]
+            assert engine_bridge.read_request(p.folder/"request.json",p.nonce)=="world_library"
+            print("Godot village movement, conversation, discovery, return, door interaction: PASS")
         finally:p.close();s.close()
 if __name__=="__main__":
     require_fonts="--require-fonts" in sys.argv

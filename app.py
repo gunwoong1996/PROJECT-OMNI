@@ -70,16 +70,16 @@ class Omni(tk.Tk,CloudUI):
     def native_weather_code(self):
         current=self.weather_current
         return current.code if current and current.fresh(core.now()) else None
-    def open_engine_preview(self):
+    def open_engine_preview(self,start_scene="room"):
         if self.cloud_pending or self.cloud_busy or self.update_busy or getattr(self,"_visitor_window",None):
             self.status.set("계정 연결 또는 진행 중인 작업을 먼저 완료해 주세요.");return
         previous=getattr(self,"_engine_preview",None)
         if previous and previous.process and previous.process.poll() is None:
-            self.status.set("Godot 서재가 이미 열려 있습니다.");return
+            self.status.set("Godot 창이 이미 열려 있습니다.");return
         self.close_engine_preview()
         preview=engine_bridge.Preview(self.store)
         try:
-            preview.launch(self.day,self.phase,self.season,weather_code=self.native_weather_code())
+            preview.launch(self.day,self.phase,self.season,weather_code=self.native_weather_code(),start_scene=start_scene,start_node=getattr(self,"_village_node","home"))
         except (OSError,RuntimeError,ValueError) as exc:
             self.status.set("새 엔진 실행 실패 · 기존 OMNI는 그대로 이용할 수 있습니다.")
             messagebox.showwarning("Godot 엔진 베타",str(exc))
@@ -99,6 +99,9 @@ class Omni(tk.Tk,CloudUI):
             if page:
                 if page.startswith("growth:"):self.select_growth(page.split(":")[1])
                 elif page=="companion":self.open_guide("guide_home")
+                elif page in adventure.FIELD_GUIDES:self.open_guide(page)
+                elif page=="discoveries":
+                    self._adventure_mode="discoveries";self.show("adventure")
                 else:self.show(page)
                 self.deiconify();self.lift();self.focus_force()
             self.status.set("Godot 엔진 종료 · 기존 OMNI 화면")
@@ -463,6 +466,7 @@ class Omni(tk.Tk,CloudUI):
     def view_world_map(self):
         head=tk.Frame(self.content,bg=BG);head.pack(fill="x")
         self.label(head,"별빛 마을",23,True).pack(side="left")
+        self.button(head,"Godot 마을",lambda:self.open_engine_preview("village"),True).pack(side="right",padx=4)
         self.button(head,"오늘의 사건",lambda:self.show("daily_event"),True).pack(side="right")
         self.button(head,"모험 일지",lambda:self.show("adventure")).pack(side="right",padx=5)
         self.button(head,"동행",lambda:self.open_guide("guide_home")).pack(side="right")

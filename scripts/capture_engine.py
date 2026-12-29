@@ -19,11 +19,11 @@ def main():
                 s.save(day,[dict(title=f"검증용 지식 {i+1}",category="자연과학",subcategory="물리학",body="예시",source="검증")],daily=False)
                 s.learn(i+1,day)
             bridge.refresh(day,"밤","겨울",force=True)
-            def render(target,delay=0):
+            def render(target,delay=0,extra=()):
                 for driver in ([],["--rendering-driver","opengl3_angle"]):
                     log=p/"native.log"
                     log.unlink(missing_ok=True);target.unlink(missing_ok=True)
-                    cmd=[str(binary),*driver,"--audio-driver","Dummy","--log-file",str(log),"--","--bridge-dir",str(bridge.folder),"--capture",str(target),"--capture-delay",str(delay)]
+                    cmd=[str(binary),*driver,"--audio-driver","Dummy","--log-file",str(log),"--","--bridge-dir",str(bridge.folder),"--capture",str(target),"--capture-delay",str(delay),*extra]
                     try:
                         r=subprocess.run(cmd,timeout=35,capture_output=True)
                         logs=log.read_text(errors="replace") if log.exists() else ""
@@ -47,5 +47,16 @@ def main():
                 assert diff.getbbox(),"Window animation did not change pixels"
             bridge.refresh(day,"낮","봄",force=True,weather_code=63)
             render(out/"godot-room-day.png",0.9)
+            render(out/"godot-village-day.png",0.6,("--village",))
+            bridge.refresh(day,"밤","겨울",force=True,weather_code=71)
+            village=out/"godot-village-night.png"
+            walking=out/"godot-village-walking.png"
+            render(village,0.1,("--village",))
+            render(walking,2.0,("--village","--walk-demo"))
+            with Image.open(village) as a,Image.open(walking) as b:
+                assert a.size==b.size
+                w,h=a.size
+                region=(int(w*.04),int(h*.48),int(w*.68),int(h*.89))
+                assert ImageChops.difference(a.convert("RGB").crop(region),b.convert("RGB").crop(region)).getbbox(),"Village movement did not change the map"
         finally:bridge.close();s.close()
 if __name__=="__main__":main()
