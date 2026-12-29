@@ -187,7 +187,19 @@ func door_name(key: String) -> String:
 	for d in doors:
 		if d.key == key:
 			return d.title
-	return key
+	if key in ["central","fountain_s","fountain_sw","fountain_w","fountain_se"]:
+		return "분수 광장"
+	if key in ["west_bridge","bridge_w","bridge","bridge_e","crossing"]:
+		return "별빛 다리"
+	if key in ["south","south_turn","village_gate"]:
+		return "마을 입구"
+	if key in ["north_fork","north_trail","north_turn","hill_turn"]:
+		return "북쪽 산책길"
+	if key in ["east_turn","east_lane","museum_lane"]:
+		return "동쪽 산책길"
+	if key in ["home_lane","archive_lane","archive_turn"]:
+		return "강변 오솔길"
+	return "마을 오솔길"
 
 func near_door() -> String:
 	var key: String = walker.nearest(walker.pos(),door_ids)

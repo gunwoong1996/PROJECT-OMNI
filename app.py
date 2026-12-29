@@ -89,6 +89,9 @@ class Omni(tk.Tk,CloudUI):
     def poll_engine_preview(self):
         preview=getattr(self,"_engine_preview",None)
         if preview is None:return
+        # Wait for the ordinary daily tick to update the KST day before
+        # processing a native discovery at midnight.
+        if self.day!=core.now().date().isoformat():return
         try:
             active,page=preview.poll(self.store,self.day,self.phase,self.season,
                 self.cloud_pending or self.cloud_busy or self.update_busy or bool(getattr(self,"_visitor_window",None)),weather_code=self.native_weather_code())
