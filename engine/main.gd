@@ -63,7 +63,7 @@ func _ready() -> void:
 		return
 	if smoke:
 		# Exercise the actual presentation and native action signal.
-		if room.texture == null or state.get("level", 0) < 1 or quest_rows.size() != 4:
+		if room.texture == null or state.get("level", 0) < 1 or quest_rows.size() != 4 or ".0" in world_label.text or ".0" in count_label.text or ".0" in xp_label.text or ".0" in rank_label.text:
 			get_tree().quit(3)
 			return
 		await get_tree().process_frame
@@ -208,11 +208,12 @@ func read_state() -> bool:
 		room.texture = ImageTexture.create_from_image(pic)
 		last_revision = revision
 	state = data
-	world_label.text = "%s일차  /  %s  ·  %s" % [str(state.get("life_day", 0)), state.get("season", ""), state.get("phase", "")]
+	var life_day = int(state.get("life_day", 0))
+	world_label.text = "%s  /  %s  ·  %s" % ["%d일차" % life_day if life_day > 0 else "시작일 미확인", state.get("season", ""), state.get("phase", "")]
 	name_label.text = String(state.get("nickname", "초보 탐구자"))
 	level_label.text = "Lv. %02d" % int(state.get("level", 1))
-	rank_label.text = "%s  ·  %sP" % [state.get("rank",""), str(state.get("points",0))]
-	xp_label.text = "EXP   %s / 100" % str(state.get("xp",0))
+	rank_label.text = "%s  ·  %sP" % [state.get("rank",""), str(int(state.get("points",0)))]
+	xp_label.text = "EXP   %s / 100" % str(int(state.get("xp",0)))
 	xp_bar.value = float(state.get("xp",0))
 	var quests = state.get("quests", [])
 	if quests is Array and quests.size() == 4:
@@ -220,7 +221,7 @@ func read_state() -> bool:
 			var q = quests[i]
 			quest_rows[i].text = "%s %s   ·   %s" % ["✓" if q.get("complete",false) else "◇",q.get("title",""),q.get("progress","")]
 			quest_rows[i].add_theme_color_override("font_color", GOLD if q.get("complete",false) else INK)
-	count_label.text = "학습 %s  ·  소장 %s  ·  기록 %s" % [str(state.get("knowledge",0)),str(state.get("collection",0)),str(state.get("notes",0))]
+	count_label.text = "학습 %s  ·  소장 %s  ·  기록 %s" % [str(int(state.get("knowledge",0))),str(int(state.get("collection",0))),str(int(state.get("notes",0)))]
 	connection_label.text = "기존 OMNI 연결됨 · 읽기 전용"
 	if not pending:
 		for b in controls:
