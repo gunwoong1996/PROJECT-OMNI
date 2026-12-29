@@ -26,10 +26,22 @@ def command():
             return [godot,"--path",str(ROOT/"engine")]
     return None
 
+def atomic_replace(src,dst):
+    # Windows may temporarily deny replacement while Godot or the runner
+    # holds a read handle. Retry the existing temporary file, never the
+    # database mutation that produced it.
+    for attempt in range(30):
+        try:
+            os.replace(src,dst)
+            return
+        except PermissionError:
+            if attempt==29:raise
+            time.sleep(min(.01*(attempt+1),.05))
+
 def atomic_json(path,data):
     tmp=path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data,ensure_ascii=False,separators=(",",":")),encoding="utf-8")
-    os.replace(tmp,path)
+    atomic_replace(tmp,path)
 
 def state(store,day,phase,season,nonce,room_revision,weather_code=None):
     k,g,n,lv,xp=store.stats()
@@ -107,7 +119,7 @@ class Preview:
             for name,image in layers.items():
                 temp=self.folder/(name+".tmp.png")
                 image.save(temp)
-                os.replace(temp,self.folder/(name+".png"))
+                atomic_replace(temp,self.folder/(name+".png"))
             self.last_art=key;self.revision+=1
         kind=engine_village.weather_kind(weather_code)
         active=festivals.periods(day,festivals.load(self.store)["birthday"])

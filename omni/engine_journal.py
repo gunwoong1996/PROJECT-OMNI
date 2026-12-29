@@ -87,7 +87,7 @@ def art_for(r):
     return im
 
 def serve_query(folder,store,day,nonce):
-    from .engine_bridge import atomic_json
+    from .engine_bridge import atomic_json, atomic_replace
     q=read(folder/"journal_query.json",nonce,("section","search","page","selected","serial"))
     if not q:return False
     if not isinstance(q["search"],str) or len(q["search"])>100 or not isinstance(q["selected"],str) or len(q["selected"])>80 or type(q["page"]) is not int or not 0<=q["page"]<=100000 or type(q["serial"]) is not int or not 1<=q["serial"]<=100000000:return False
@@ -106,7 +106,7 @@ def serve_query(folder,store,day,nonce):
         card={k:r[k] for k in ("key","title","tag","date","status")}
         if "ability" in r:card["ability"]=r["ability"]
         cards.append(card)
-    tmp=folder/"journal-art.tmp.png";atlas.save(tmp);tmp.replace(folder/"journal-art.png")
+    tmp=folder/"journal-art.tmp.png";atlas.save(tmp);atomic_replace(tmp,folder/"journal-art.png")
     detail={k:(selected[k][:20000] if k=="body" else selected[k]) for k in ("key","title","tag","date","status","body")} if selected else {}
     if selected:
         detail.update(action_for(q["section"],selected))
@@ -154,7 +154,7 @@ def action_for(section,r):
 
 def consume_action(folder,store,day,nonce):
     """Strict session/day/record validation and idempotent existing store operations."""
-    from .engine_bridge import atomic_json
+    from .engine_bridge import atomic_json, atomic_replace
     from . import rpg_ui
     q=read(folder/"journal_action.json",nonce,("section","key","day","action","expected","serial"))
     if not q:return None
@@ -187,7 +187,7 @@ def consume_action(folder,store,day,nonce):
         # Reveal only the already committed item. Use a serial-specific immutable image.
         try:
             im=art_for({"art":receipt.pop("art"),"page":""})
-            tmp=folder/f"receipt-{q['serial']}.tmp.png";im.save(tmp);tmp.replace(folder/f"receipt-{q['serial']}.png")
+            tmp=folder/f"receipt-{q['serial']}.tmp.png";im.save(tmp);atomic_replace(tmp,folder/f"receipt-{q['serial']}.png")
             receipt["image"]=f"receipt-{q['serial']}.png"
             for old in folder.glob("receipt-*.png"):
                 if old.name!=receipt["image"]:
@@ -217,7 +217,7 @@ def editable(store,section,key):
     return data
 
 def consume_edit(folder,store,day,nonce,source_pending=()):
-    from .engine_bridge import atomic_json
+    from .engine_bridge import atomic_json, atomic_replace
     q=read(folder/"journal_edit.json",nonce,("section","key","day","operation","revision","title","body","personal","serial"),limit=220000)
     if not q:return None
     if type(q["serial"]) is not int or not 1<=q["serial"]<=100000000:return None

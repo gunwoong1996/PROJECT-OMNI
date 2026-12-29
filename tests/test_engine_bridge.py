@@ -79,3 +79,21 @@ class EngineBridgeTests(unittest.TestCase):
                 self.assertEqual(p.poll(other,day,"밤","겨울"),(False,None))
                 self.assertEqual(s.stats()[0],0);self.assertFalse(folder.exists())
             finally:s.close();other.close()
+
+    def test_atomic_publish_retries_sharing_violation(self):
+        import os
+        real_replace=os.replace
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"snapshot.json"
+            engine_bridge.atomic_json(path,{"state":"old"})
+            attempts=[]
+            def replace(src,dst):
+                attempts.append(1)
+                if len(attempts)<4:
+                    self.assertEqual(json.loads(path.read_text()),{"state":"old"})
+                    raise PermissionError("temporary file sharing violation")
+                real_replace(src,dst)
+            with patch("omni.engine_bridge.os.replace",side_effect=replace):
+                engine_bridge.atomic_json(path,{"state":"new"})
+            self.assertEqual(len(attempts),4)
+            self.assertEqual(json.loads(path.read_text()),{"state":"new"})

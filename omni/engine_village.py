@@ -29,7 +29,8 @@ def assets(folder,appearance,current,phase,season,kind,holiday,accessory):
         for frame in range(3):
             sheet.alpha_composite(companion.pose_sprite(pose,frame,accessory),( (p*3+frame)*32,32))
     for name,image in (("village",bg),("village-sprites",sheet)):
-        tmp=folder/(name+".tmp.png");image.save(tmp);os.replace(tmp,folder/(name+".png"))
+        from .engine_bridge import atomic_replace
+        tmp=folder/(name+".tmp.png");image.save(tmp);atomic_replace(tmp,folder/(name+".png"))
 
 def metadata(store,day,phase,kind,start):
     item,node,clue=discoveries.today(day)
