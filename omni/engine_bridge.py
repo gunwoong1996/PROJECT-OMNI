@@ -1,4 +1,4 @@
-"""Optional Godot client. Python remains the only record/AI/account owner."""
+"""Godot game client. Python remains the only record/AI/account owner."""
 from pathlib import Path
 import json
 import os
@@ -13,7 +13,7 @@ from . import art, character, decor, footprints, room_growth, rpg_ui, room_anima
 
 ROOT=Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent.parent))
 PROTOCOL=1
-PAGES=frozenset(("home","learn","library","map","gift","collection","notes","character","activity","growth","growth:mission","growth:idea","world_map","adventure","life_report","life_museum","companion","profile","world_library","world_training","world_observatory","world_museum","world_archive","daily_event","festivals","discoveries",*engine_village.GUIDES))
+PAGES=frozenset(("exit","settings","home","learn","library","map","gift","collection","notes","character","activity","growth","growth:mission","growth:idea","world_map","adventure","life_report","life_museum","companion","profile","world_library","world_training","world_observatory","world_museum","world_archive","daily_event","festivals","discoveries",*engine_village.GUIDES))
 MAX_REQUEST=1024
 
 def command():
@@ -71,7 +71,7 @@ class Preview:
     def __init__(self,store):
         self.store=store;self.folder=None;self.process=None;self.nonce=secrets.token_hex(24)
         self.revision=0;self.last_art=None;self.last_state=None;self.last_refresh=0
-        self.village_revision=0;self.last_village=None;self.start_node="home";self.selected_record=None
+        self.village_revision=0;self.last_village=None;self.start_node="home";self.selected_record=None;self.ready=False;self.notice="";self.last_action=None;self.started=0.0
 
     def launch(self,day,phase,season,args=None,weather_code=None,start_scene="room",start_node="home"):
         args=args or command()
@@ -81,6 +81,7 @@ class Preview:
         self.start_node=start_node
         try:
             self.refresh(day,phase,season,force=True,weather_code=weather_code)
+            self.started=time.monotonic()
             self.process=spawn([*args,"--","--bridge-dir",str(self.folder),*(["--"+start_scene] if start_scene in ("village","journal") else [])])
         except BaseException:
             self.close();raise
@@ -117,6 +118,7 @@ class Preview:
             engine_village.assets(self.folder,appearance,current,phase,season,kind,holiday,accessory)
             self.village_revision+=1;self.last_village=village_key
         payload=state(self.store,day,phase,season,self.nonce,self.revision,weather_code)
+        payload["notice"]=self.notice[:120]
         payload["village_revision"]=self.village_revision
         payload["village"]=engine_village.metadata(self.store,day,phase,kind,self.start_node)
         if payload!=self.last_state:
@@ -129,7 +131,18 @@ class Preview:
             self.close();return False,None
         if self.process is None or self.process.poll() is not None:
             self.close();return False,None
+        if not self.ready:
+            try:
+                ready=self.folder/"ready.json"
+                if ready.is_file() and not ready.is_symlink() and ready.stat().st_size<=1024:
+                    self.ready=json.loads(ready.read_text(encoding="utf-8"))=={"protocol":PROTOCOL,"nonce":self.nonce}
+            except (OSError,ValueError,UnicodeError):pass
+            if not self.ready and self.started and time.monotonic()-self.started>20:
+                self.close();return False,None
         if engine_village.consume_discovery(self.folder/"discovery.json",self.store,day,self.nonce,PROTOCOL):
+            self.refresh(day,phase,season,force=True,weather_code=weather_code)
+        self.last_action=engine_journal.consume_action(self.folder,self.store,day,self.nonce)
+        if self.last_action and self.last_action["ok"]:
             self.refresh(day,phase,season,force=True,weather_code=weather_code)
         engine_journal.serve_query(self.folder,self.store,day,self.nonce)
         opened=engine_journal.read_open(self.folder,self.store,day,self.nonce)

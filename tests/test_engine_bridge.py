@@ -62,3 +62,20 @@ class EngineBridgeTests(unittest.TestCase):
                     with self.assertRaises(OSError):p.launch("2026-12-29","낮","겨울",args=["mock"])
                 self.assertIsNone(p.folder)
             finally:s.close()
+
+    def test_native_action_blocked_session_and_ready(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            s=core.Store(Path(tmp)/"db");other=core.Store(Path(tmp)/"other")
+            try:
+                day="2026-12-29";s.sync(day)
+                s.save(day,[dict(title="대기 지식",category="자연과학",subcategory="물리",body="설명",source="자료")],daily=False)
+                fake=Mock();fake.poll.return_value=None
+                p=engine_bridge.Preview(s)
+                with patch("omni.engine_bridge.spawn",return_value=fake):p.launch(day,"밤","겨울",args=["mock"])
+                folder=p.folder
+                engine_bridge.atomic_json(folder/"ready.json",{"protocol":1,"nonce":p.nonce})
+                self.assertEqual(p.poll(s,day,"밤","겨울"),(True,None));self.assertTrue(p.ready)
+                engine_bridge.atomic_json(folder/"journal_action.json",dict(protocol=1,nonce=p.nonce,section="daily",key="1",day=day,action="learn",expected=0,serial=1))
+                self.assertEqual(p.poll(other,day,"밤","겨울"),(False,None))
+                self.assertEqual(s.stats()[0],0);self.assertFalse(folder.exists())
+            finally:s.close();other.close()

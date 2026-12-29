@@ -780,6 +780,36 @@ class GameUiTests(unittest.TestCase):
                     self.assertEqual(w.page,"learn");self.assertIsNone(w._engine_preview)
                     self.assertFalse(folder.exists())
                     self.assertEqual(cloud_state.snapshot(w.store),before)
+                    # Default engine launch waits for confirmed storage and the ready handshake.
+                    w.show("home");w.update();w.update_busy=False;w.cloud_mode_unconfirmed=False
+                    w._native_start_pending=True;w._startup_update_done=True
+                    fake=Mock();fake.poll.return_value=None
+                    with patch("omni.engine_bridge.command",return_value=["mock-godot"]),patch("omni.engine_bridge.spawn",return_value=fake):
+                        w.maybe_open_default_engine()
+                    preview=w._engine_preview;folder=preview.folder
+                    self.assertFalse(w._native_hidden)
+                    engine_bridge.atomic_json(folder/"ready.json",{"protocol":1,"nonce":"wrong"})
+                    w.poll_engine_preview();self.assertFalse(w._native_hidden)
+                    engine_bridge.atomic_json(folder/"ready.json",{"protocol":1,"nonce":preview.nonce})
+                    w.poll_engine_preview();w.update()
+                    self.assertTrue(w._native_hidden);self.assertEqual(w.state(),"withdrawn")
+                    fake.poll.return_value=1
+                    w.poll_engine_preview();w.update()
+                    self.assertFalse(w._native_hidden);self.assertEqual(w.state(),"normal");self.assertIsNone(w._engine_preview)
+                    self.assertEqual(cloud_state.snapshot(w.store),before)
+                    w.store.set("startup_ui","legacy")
+                    w._native_start_pending=True
+                    with patch.object(w,"open_engine_preview") as opened:
+                        w.maybe_open_default_engine();opened.assert_not_called()
+                    w.store.set("startup_ui","godot")
+                    fake=Mock();fake.poll.return_value=None
+                    with patch("omni.engine_bridge.command",return_value=["mock-godot"]),patch("omni.engine_bridge.spawn",return_value=fake):
+                        w.open_engine_preview()
+                    preview=w._engine_preview
+                    engine_bridge.atomic_json(preview.folder/"request.json",{"protocol":1,"nonce":preview.nonce,"page":"exit"})
+                    with patch.object(w,"close",return_value=False) as close:
+                        w.poll_engine_preview();close.assert_called_once()
+                    self.assertFalse(w._native_hidden);self.assertEqual(cloud_state.snapshot(w.store),before)
                     self.assertFalse(errors,errors)
             finally:w.dismiss_reward();w.store.close();w.destroy()
 

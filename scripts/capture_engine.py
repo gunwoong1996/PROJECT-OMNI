@@ -18,7 +18,8 @@ def main():
             day="2026-12-29";s.sync("2026-11-01");s.sync(day);s.set("nickname","별빛 탐구자");festivals.set_birth_date(s,"1998-02-07",day)
             for i in range(3):
                 s.save(day,[dict(title=f"검증용 지식 {i+1}",category="자연과학",subcategory="물리학",body="예시",source="검증")],daily=False)
-                s.learn(i+1,day)
+                if i:s.learn(i+1,day)
+            s.save(day,gift=dict(title="검증용 소장품",category="기타 수집품",body="검증 기록",source="검증"))
             bridge.refresh(day,"밤","겨울",force=True)
             def render(target,delay=0,extra=()):
                 for driver in ([],["--rendering-driver","opengl3_angle"]):
@@ -48,6 +49,8 @@ def main():
                         print("Native renderer timed out",driver)
                 raise RuntimeError("CI desktop could not capture Godot viewport")
             render(out/"godot-journal.png",2.0,("--journal",))
+            render(out/"godot-inbox.png",2.0,("--journal","--journal-section","inbox"))
+            render(out/"godot-life-journal.png",2.0,("--journal","--journal-section","activity"))
             target=out/"godot-room.png"
             render(target)
             motion=out/"godot-room-motion.png";render(motion,1.6)

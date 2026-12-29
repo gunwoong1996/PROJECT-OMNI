@@ -4,9 +4,11 @@ const GOLD = Color("#e2bd7c")
 const INK = Color("#f3e8d6")
 const MUTED = Color("#aab9c9")
 const EDGE = Color("#39495b")
-const SECTIONS = ["daily","library","collection","growth","honor","activity","notes","features"]
-const LABELS = ["오늘의 지식","백과사전","소장품","성장 퀘스트","명예의 전당","활동 기록","생각 기록","기능 지도"]
-const EMPTY = ["오늘의 지식을 준비해 보세요.","아직 학습한 지식이 없어요.","별빛 우편함에서 선물을 받아 보세요.","오늘의 성장 추천을 확인해 보세요.","현실에서 이룬 성취를 남겨 보세요.","오늘의 노력을 기록해 보세요.","오늘의 생각을 남겨 보세요.","기능을 찾아보세요."]
+const SECTIONS = ["daily","library","collection","growth_mission","honor","activity","notes","features","inbox","growth_idea"]
+const GROUPS = [["daily","inbox","growth_mission","growth_idea"],["library","collection"],["activity","honor","notes"],["features"]]
+const GROUP_LABELS = ["오늘의 모험","탐구와 수집","나의 인생","전체 기능"]
+const LABELS = ["오늘의 지식","백과사전","소장품","현실 미션","명예의 전당","활동 기록","생각 기록","기능 지도","별빛 우편함","발전 아이디어"]
+const EMPTY = ["오늘의 지식을 준비해 보세요.","아직 학습한 지식이 없어요.","별빛 우편함에서 선물을 받아 보세요.","오늘의 성장 추천을 확인해 보세요.","현실에서 이룬 성취를 남겨 보세요.","오늘의 노력을 기록해 보세요.","오늘의 생각을 남겨 보세요.","기능을 찾아보세요.","받지 않은 선물이 없어요.","오늘의 발전 아이디어를 확인해 보세요."]
 var host
 var folder: String
 var section = "daily"
@@ -17,6 +19,13 @@ var waiting = false
 var wait_time = 0.0
 var loaded: Dictionary = {}
 var tabs: Array[Button] = []
+var group_tabs: Array[Button] = []
+var action_button: Button
+var feedback: Label
+var action_waiting = false
+var action_serial = 0
+var action_elapsed = 0.0
+var confirmation: ConfirmationDialog
 var cards: Array[Button] = []
 var pictures: Array[TextureRect] = []
 var titles: Array[Label] = []
@@ -43,22 +52,31 @@ func initialize(parent_host, path: String) -> void:
 	host.text_label(self,Rect2(28,14,400,25),"✦  PROJECT : OMNI",16,GOLD,host.strong_font)
 	host.text_label(self,Rect2(28,42,600,44),"모험 수첩",32,INK,host.heading_font)
 	button(self,Rect2(932,42,160,38),"돌아가기  ·  Esc",func():host.close_journal())
+	for i in range(GROUPS.size()):
+		group_tabs.append(button(self,Rect2(28+i*268,97,260,42),GROUP_LABELS[i],func():switch_section(GROUPS[i][0])))
 	for i in range(SECTIONS.size()):
-		tabs.append(button(self,Rect2(28+i*134,100,126,43),LABELS[i],func():switch_section(SECTIONS[i])))
+		tabs.append(button(self,Rect2(28,148,160,34),LABELS[i],func():switch_section(SECTIONS[i])))
+	confirmation = ConfirmationDialog.new()
+	confirmation.title = "성장 퀘스트"
+	confirmation.ok_button_text = "구현 완료"
+	confirmation.cancel_button_text = "취소"
+	confirmation.dialog_text = "이 기능을 실제로 구현했나요?\n아이디어 채택만으로는 구현되지 않습니다."
+	add_child(confirmation)
+	confirmation.confirmed.connect(send_action)
 	search = LineEdit.new()
 	search.placeholder_text = "제목·내용 검색"
 	search.max_length = 100
 	search.add_theme_font_override("font",host.native_font)
 	search.add_theme_color_override("font_color",INK)
 	search.add_theme_stylebox_override("normal",host.style(Color("#192737"),EDGE))
-	host.place(search,self,Rect2(28,159,365,38))
+	host.place(search,self,Rect2(28,190,365,36))
 	search.text_submitted.connect(func(_value):do_search())
-	button(self,Rect2(402,159,90,38),"검색",do_search)
-	button(self,Rect2(500,159,80,38),"초기화",func():search.clear();do_search())
-	count = host.text_label(self,Rect2(586,160,100,36),"",14,MUTED)
+	button(self,Rect2(402,190,90,36),"검색",do_search)
+	button(self,Rect2(500,190,80,36),"초기화",func():search.clear();do_search())
+	count = host.text_label(self,Rect2(586,190,100,36),"",14,MUTED)
 	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	for i in range(6):
-		var tile = button(self,Rect2(28+(i%2)*330,210+int(i/2.0)*132,320,120),"",func():select_card(i))
+		var tile = button(self,Rect2(28+(i%2)*330,238+int(i/2.0)*122,320,114),"",func():select_card(i))
 		tile.clip_contents = true
 		cards.append(tile)
 		var pic = TextureRect.new()
@@ -66,7 +84,7 @@ func initialize(parent_host, path: String) -> void:
 		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		pic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		host.place(pic,tile,Rect2(10,12,116,96))
+		host.place(pic,tile,Rect2(10,9,116,96))
 		pictures.append(pic)
 		tags.append(host.text_label(tile,Rect2(138,10,172,24),"",12,MUTED))
 		var title = host.text_label(tile,Rect2(138,35,172,50),"",17,INK,host.strong_font)
@@ -74,12 +92,12 @@ func initialize(parent_host, path: String) -> void:
 		title.max_lines_visible = 2
 		title.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 		titles.append(title)
-		badges.append(host.text_label(tile,Rect2(138,91,172,22),"",12,GOLD))
+		badges.append(host.text_label(tile,Rect2(138,85,172,22),"",12,GOLD))
 	prev = button(self,Rect2(28,612,120,38),"이전",func():page -= 1;query(""))
 	next = button(self,Rect2(568,612,120,38),"다음",func():page += 1;query(""))
 	page_label = host.text_label(self,Rect2(155,612,406,38),"",15,MUTED)
 	page_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var pane = host.block(self,Rect2(704,159,388,491))
+	var pane = host.block(self,Rect2(704,148,388,502))
 	detail_meta = host.text_label(pane,Rect2(18,15,352,24),"",14,GOLD,host.strong_font)
 	detail_title = host.text_label(pane,Rect2(18,48,352,83),"",23,INK,host.heading_font)
 	detail_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -92,10 +110,11 @@ func initialize(parent_host, path: String) -> void:
 	body.add_theme_font_size_override("normal_font_size",16)
 	body.add_theme_color_override("default_color",INK)
 	body.add_theme_constant_override("line_separation",5)
-	host.place(body,pane,Rect2(18,140,352,253))
-	open_button = button(pane,Rect2(18,405,352,40),"선택 기록 열기",func():open_record(detail_key),true)
-	manage_button = button(pane,Rect2(18,451,352,30),"전체 메뉴 / 새 기록",func():open_record(""))
-	host.text_label(self,Rect2(28,675,1064,27),"모험 수첩  ·  학습 완료, 수정, 삭제 및 새 기록 작성은 기존 OMNI에서 이어집니다.",13,MUTED)
+	host.place(body,pane,Rect2(18,140,352,210))
+	action_button = button(pane,Rect2(18,359,352,43),"",activate,true)
+	open_button = button(pane,Rect2(18,410,352,33),"상세 / 수정 · 삭제",func():open_record(detail_key))
+	manage_button = button(pane,Rect2(18,452,352,33),"전체 메뉴 / 새 기록",func():open_record(""))
+	feedback = host.text_label(self,Rect2(28,672,1064,30),"",15,GOLD,host.strong_font)
 	hide()
 	set_process(false)
 
@@ -118,11 +137,13 @@ func button(parent: Control, rect: Rect2, title: String, callback: Callable, acc
 	return b
 
 func enter(target: String) -> void:
+	feedback.text = ""
 	show()
 	set_process(true)
 	switch_section(target if target in SECTIONS else "daily")
 
 func leave() -> void:
+	confirmation.hide()
 	hide()
 	set_process(false)
 	waiting = false
@@ -131,14 +152,15 @@ func leave() -> void:
 	body.clear()
 
 func switch_section(target: String) -> void:
-	if waiting:
+	if waiting or action_waiting:
 		return
+	feedback.text = ""
 	section = target
 	search.clear()
 	do_search()
 
 func do_search() -> void:
-	if waiting:
+	if waiting or action_waiting:
 		return
 	page = 0
 	query("")
@@ -150,9 +172,19 @@ func query(key: String) -> void:
 	detail_key = ""
 	count.text = "불러오는 중"
 	open_button.disabled = true
+	action_button.disabled = true
+	action_button.hide()
 	prev.disabled = true
 	next.disabled = true
+	var group = 0
+	for i in range(GROUPS.size()):
+		if section in GROUPS[i]:
+			group = i
+		group_tabs[i].add_theme_stylebox_override("normal",host.style(Color("#35485d") if section in GROUPS[i] else Color("#253549"),GOLD if section in GROUPS[i] else EDGE,8))
 	for i in range(tabs.size()):
+		tabs[i].visible = SECTIONS[i] in GROUPS[group]
+		if tabs[i].visible:
+			tabs[i].position = Vector2(28+GROUPS[group].find(SECTIONS[i])*167,148)
 		tabs[i].add_theme_stylebox_override("normal",host.style(Color("#35485d") if SECTIONS[i]==section else Color("#253549"),GOLD if SECTIONS[i]==section else EDGE,8))
 	for c in cards:
 		c.hide()
@@ -164,6 +196,21 @@ func query(key: String) -> void:
 		detail_title.text = "연결 오류 · 다시 검색해 주세요."
 
 func _process(delta: float) -> void:
+	if action_waiting:
+		action_elapsed += delta
+		var result_path = folder.path_join("journal_action_result.json")
+		if FileAccess.file_exists(result_path):
+			var result = JSON.parse_string(FileAccess.get_file_as_string(result_path))
+			if result is Dictionary and result.get("nonce","")==host.state.get("nonce","") and int(result.get("serial",0))==action_serial:
+				action_waiting = false
+				feedback.text = String(result.get("message",""))+("  ·  +%d EXP" % int(result.get("xp",0)) if int(result.get("xp",0))>0 else "")+("  ·  레벨 UP!" if result.get("level_up",false) else "")
+				query(detail_key)
+				return
+		if action_elapsed > 10.0:
+			action_waiting = false
+			feedback.text = "응답 지연 · 저장 상태를 다시 확인합니다."
+			query(detail_key)
+		return
 	if not waiting:
 		return
 	wait_time += delta
@@ -175,7 +222,7 @@ func _process(delta: float) -> void:
 	if not FileAccess.file_exists(path):
 		return
 	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
-	if not parsed is Dictionary or parsed.get("nonce","") != host.state.get("nonce","") or int(parsed.get("serial",0)) != serial:
+	if not parsed is Dictionary or parsed.get("nonce","") != host.state.get("nonce","") or int(parsed.get("serial",0)) != serial or parsed.get("section","") != section:
 		return
 	waiting = false
 	loaded = parsed
@@ -215,15 +262,44 @@ func render() -> void:
 	body.text = String(detail.get("status",""))+"\n\n"+String(detail.get("body","")) if not detail.is_empty() else "새 기록을 작성하거나 다른 메뉴에서 탐험을 이어가세요."
 	body.scroll_to_line(0)
 	open_button.disabled = detail_key.is_empty()
+	open_button.text = "기능 열기" if section=="features" else "기존 상세 / 관리"
+	action_button.visible = detail.has("action")
+	action_button.disabled = not detail.has("action")
+	action_button.text = String(detail.get("action_label",""))
+	if not action_button.visible:
+		body.size.y = 257
+	else:
+		body.size.y = 210
 
 func select_card(i: int) -> void:
-	if not waiting and i < loaded.get("cards",[]).size():
+	if not waiting and not action_waiting and i < loaded.get("cards",[]).size():
 		query(String(loaded.cards[i].key))
 
 func open_record(key: String) -> void:
-	if waiting:
+	if waiting or action_waiting:
 		return
 	if host.write_message("journal_open",{"protocol":1,"nonce":host.state.get("nonce",""),"section":section,"key":key}):
 		host.pending = true
 		open_button.disabled = true
 		manage_button.disabled = true
+
+func activate() -> void:
+	if waiting or action_waiting or not loaded.get("detail",{}).has("action"):
+		return
+	if loaded.detail.get("action")=="growth" and int(loaded.detail.get("expected",0))==1:
+		confirmation.popup_centered()
+	else:
+		send_action()
+
+func send_action() -> void:
+	if waiting or action_waiting or not loaded.get("detail",{}).has("action"):
+		return
+	var d: Dictionary = loaded.detail
+	action_serial += 1
+	if host.write_message("journal_action",{"protocol":1,"nonce":host.state.get("nonce",""),"day":loaded.get("day",""),"section":section,"key":detail_key,"action":d.action,"expected":int(d.expected),"serial":action_serial}):
+		action_waiting = true
+		action_elapsed = 0.0
+		action_button.disabled = true
+		prev.disabled = true
+		next.disabled = true
+		feedback.text = "기록 저장 중…"

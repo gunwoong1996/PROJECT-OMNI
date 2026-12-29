@@ -40,3 +40,27 @@ class JournalTests(unittest.TestCase):
         for key,expected in (("7",("library",("library","7"))),("8",("library",None)),("",("library",None))):
             b.atomic_json(self.folder/"journal_open.json",dict(protocol=1,nonce="session",section="library",key=key))
             self.assertEqual(j.read_open(self.folder,self.s,self.day,"session"),expected)
+
+    def test_native_actions_preserve_existing_rewards(self):
+        # Existing learned rows are not rewarded twice.
+        def action(section,key,name,expected=0,**extra):
+            q=dict(protocol=1,nonce="session",section=section,key=key,action=name,expected=expected,day=self.day,serial=1)
+            q.update(extra);b.atomic_json(self.folder/"journal_action.json",q)
+            return j.consume_action(self.folder,self.s,self.day,"session")
+        self.assertFalse(action("daily","8","learn")["ok"])
+        self.s.db.execute("UPDATE knowledge SET learned=0 WHERE id=8");self.s.db.commit()
+        self.assertFalse(action("daily","8","learn",day="2026-12-28")["ok"])
+        self.assertIsNone(action("daily","8","learn",nonce="wrong"))
+        self.assertTrue(action("daily","8","learn")["ok"])
+        self.assertFalse(action("daily","8","learn")["ok"])
+        self.s.save(self.day,gift=dict(title="검증 선물",category="기타 수집품",body="선물",source="자료"),growth={"mission":{"title":"테스트 미션","body":"실천","action":"완료"},"idea":{"title":"테스트 제안","body":"구상","action":"구현"}})
+        self.query(section="inbox")
+        self.assertNotIn("검증 선물",str(self.result()))
+        self.assertEqual(action("inbox",self.day,"claim")["xp"],10)
+        self.assertFalse(action("inbox",self.day,"claim")["ok"])
+        self.assertEqual(action("growth",self.day+":mission","growth")["xp"],10)
+        self.assertFalse(action("growth",self.day+":mission","growth")["ok"])
+        self.assertEqual(action("growth",self.day+":idea","growth")["xp"],0)
+        self.assertFalse(action("growth",self.day+":idea","growth")["ok"])
+        self.assertEqual(action("growth",self.day+":idea","growth",1)["xp"],10)
+        self.assertFalse(action("growth",self.day+":idea","growth",1)["ok"])

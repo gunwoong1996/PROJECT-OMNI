@@ -62,6 +62,24 @@ def smoke(args,require_fonts=False):
             assert engine_journal.read_open(p.folder,s,day,p.nonce)==("library",("library","1"))
             assert cloud_state.snapshot(s)==journal_before
             print("Godot journal projection, selection and existing screen handoff: PASS")
+            s.save(day,[dict(title="광합성 예제",category="자연과학",subcategory="생물학",body="빛과 엽록소를 이용해 에너지를 저장합니다.",source="검증")],daily=False)
+            before=s.stats()
+            for name in ("journal_query.json","journal_result.json","journal_action_result.json","journal_action.json"):
+                (p.folder/name).unlink(missing_ok=True)
+            child=subprocess.Popen([*args,"--headless","--","--bridge-dir",str(p.folder),"--action-smoke",*(["--require-fonts"] if require_fonts else [])],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace")
+            deadline=time.monotonic()+30
+            try:
+                while child.poll() is None and time.monotonic()<deadline:
+                    engine_journal.consume_action(p.folder,s,day,p.nonce)
+                    engine_journal.serve_query(p.folder,s,day,p.nonce)
+                    time.sleep(.03)
+                output=child.communicate(timeout=2)[0];print(output)
+                assert child.returncode==0 and "SCRIPT ERROR" not in output and "ERROR:" not in output,"Native journal action failed"
+            finally:
+                if child.poll() is None:child.kill();child.wait()
+            assert s.stats()[0]==before[0]+1
+            assert s.rows("SELECT learned FROM knowledge WHERE id=2")[0][0]==1
+            print("Native learning action, live record refresh and EXP: PASS")
         finally:p.close();s.close()
 if __name__=="__main__":
     require_fonts="--require-fonts" in sys.argv

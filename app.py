@@ -35,8 +35,9 @@ FUTURE={}
 
 
 class Omni(tk.Tk,CloudUI):
-    def __init__(self):
+    def __init__(self,native_start=False):
         super().__init__()
+        self._native_start_pending=native_start;self._startup_update_done=False;self._native_hidden=False
         global FONT,DISPLAY_FONT
         FONT,DISPLAY_FONT=ui_theme.fonts(self)
         self.title("PROJECT : OMNI — 제2의 인생")
@@ -67,10 +68,22 @@ class Omni(tk.Tk,CloudUI):
         preview=getattr(self,"_engine_preview",None)
         self._engine_preview=None
         if preview is not None:preview.close()
+    def reveal_legacy(self):
+        self._native_hidden=False
+        self.deiconify();self.lift();self.focus_force()
+    def maybe_open_default_engine(self):
+        if not getattr(self,"_native_start_pending",False) or not self._startup_update_done:return
+        if self.cloud_pending or self.cloud_busy or self.update_busy or self.login_busy:return
+        if self.cloud_mode_unconfirmed:return
+        if self.grab_current() is not None or getattr(self,"_visitor_window",None):return
+        self._native_start_pending=False
+        if self.page=="home" and self.store.get("startup_ui","godot")=="godot":
+            self.open_engine_preview()
     def native_weather_code(self):
         current=self.weather_current
         return current.code if current and current.fresh(core.now()) else None
     def open_engine_preview(self,start_scene="room"):
+        self._native_start_pending=False
         if self.cloud_pending or self.cloud_busy or self.update_busy or getattr(self,"_visitor_window",None):
             self.status.set("계정 연결 또는 진행 중인 작업을 먼저 완료해 주세요.");return
         previous=getattr(self,"_engine_preview",None)
@@ -82,32 +95,48 @@ class Omni(tk.Tk,CloudUI):
             preview.launch(self.day,self.phase,self.season,weather_code=self.native_weather_code(),start_scene=start_scene,start_node=getattr(self,"_village_node","home"))
         except (OSError,RuntimeError,ValueError) as exc:
             self.status.set("새 엔진 실행 실패 · 기존 OMNI는 그대로 이용할 수 있습니다.")
-            messagebox.showwarning("Godot 엔진 베타",str(exc))
+            messagebox.showwarning("Godot 게임 화면",str(exc))
             return
         self._engine_preview=preview
-        self.status.set("Godot 엔진 베타 실행 · 기존 기록과 연결됨")
+        self.status.set("Godot 게임 화면 실행 · 기존 기록과 연결됨")
     def poll_engine_preview(self):
         preview=getattr(self,"_engine_preview",None)
         if preview is None:return
         # Wait for the ordinary daily tick to update the KST day before
         # processing a native discovery at midnight.
         if self.day!=core.now().date().isoformat():return
+        preview.notice=("새 버전 · 설정에서 업데이트" if self.available_update else
+                        "오늘의 콘텐츠 준비 중…" if self.busy else
+                        "콘텐츠 확인 필요 · 기존 메뉴에서 확인" if self.generation_diagnostic else
+                        "저장 확인 필요 · 설정에서 동기화" if self.cloud_sync and "지연" in self.cloud_status else "")
         try:
             active,page=preview.poll(self.store,self.day,self.phase,self.season,
                 self.cloud_pending or self.cloud_busy or self.update_busy or bool(getattr(self,"_visitor_window",None)),weather_code=self.native_weather_code())
         except (OSError,ValueError,RuntimeError):
-            self.close_engine_preview();self.status.set("Godot 연결 종료 · 기존 OMNI는 정상 이용 가능");return
+            self.close_engine_preview();self.reveal_legacy();self.status.set("Godot 연결 종료 · 기존 OMNI는 정상 이용 가능");return
+        if active:
+            if preview.last_action and preview.last_action.get("ok"):
+                self.sound.effect("reward")
+                self.status.set(preview.last_action["message"])
+            if preview.ready and not self._native_hidden and self.grab_current() is None:
+                self.withdraw();self._native_hidden=True
+            return
         if not active:
             self.close_engine_preview()
+            self.reveal_legacy()
+            if page=="exit":
+                if self.close():return True
+                return
             if page:
                 selected=getattr(preview,"selected_record",None)
                 if selected:
                     section,key=selected
                     if section=="library":self.library_selected=int(key)
                     elif section=="collection":self.gift_selected_day=key
+                    elif section=="inbox":self._inbox_selected=key
                     elif section=="daily":self._daily_selected=int(key)
                     elif section=="notes":self._note_selected=int(key)
-                    elif section=="growth":self._growth_selected=key.split(":")[0]
+                    elif section.startswith("growth"):self._growth_selected=key.split(":")[0]
                     elif section=="honor":self._honor_mode="records";self._honor_selected=key
                     elif section=="activity":
                         self._activity_day="전체";self._activity_category="전체";self._activity_selected=key;self._activity_view="list"
@@ -117,8 +146,8 @@ class Omni(tk.Tk,CloudUI):
                 elif page in ("discoveries","footprints"):
                     self._adventure_mode=page;self.show("adventure")
                 else:self.show(page)
-                self.deiconify();self.lift();self.focus_force()
-            self.status.set("Godot 엔진 종료 · 기존 OMNI 화면")
+                self.reveal_legacy()
+            self.status.set("기존 기능 화면 · 상단 게임 홈에서 돌아가기")
     def reload_device_preferences(self):
         self.profile=chatgpt.load(); self.model=self.store.get("plan_model",ai.DEFAULT_MODEL)
         self.plan_enabled=self.store.get("plan_enabled","0")=="1"
@@ -175,8 +204,11 @@ class Omni(tk.Tk,CloudUI):
         self.travel_back.bind("<Button-1>",lambda e:self.return_to_space())
         self.travel_back.bind("<Return>",lambda e:self.return_to_space());self.travel_back.configure(takefocus=True)
         clockbox=tk.Frame(self.header,bg=BG);clockbox.pack(side="right")
-        journal=self.label(self.header,"✦ 모험 수첩",10,True,fg=ACC,cursor="hand2",padx=8)
-        journal.pack(side="left",padx=8);journal.configure(takefocus=True)
+        game=self.label(self.header,"⌂ 게임 홈",10,True,fg=ACC,cursor="hand2",padx=4)
+        game.pack(side="left",padx=4);game.configure(takefocus=True)
+        game.bind("<Button-1>",lambda e:self.open_engine_preview());game.bind("<Return>",lambda e:self.open_engine_preview())
+        journal=self.label(self.header,"✦ 수첩",10,True,fg=ACC,cursor="hand2",padx=8)
+        journal.pack(side="left",padx=2);journal.configure(takefocus=True)
         journal.bind("<Button-1>",lambda e:self.open_engine_preview("journal"));journal.bind("<Return>",lambda e:self.open_engine_preview("journal"))
         self.label(clockbox,textvariable=self.time_label,size=18,bold=True,family=DISPLAY_FONT).pack(anchor="e")
         self.label(clockbox,textvariable=self.date_label,size=9,fg=MUTED).pack(anchor="e")
@@ -2589,9 +2621,11 @@ class Omni(tk.Tk,CloudUI):
         self.generation_notice()
         rows=self.store.rows("SELECT * FROM gifts WHERE claimed=0 AND day<=? ORDER BY day DESC",(self.day,))
         def detail(r):return f"{r['day']} 00:00 KST\n\n미스터리 선물\n\n{'선물이 준비되었습니다. 열어 보세요!' if r['title'] else '아직 생성 대기 중입니다. 자동 생성이 가능하면 준비되며, 선물을 열어 다시 시도할 수 있습니다.'}"
+        target=getattr(self,"_inbox_selected",None);self._inbox_selected=None
+        initial=next((i for i,r in enumerate(rows) if r["day"]==target),0)
         self.list_detail(rows,[f"{r['day']} · {'도착' if r['title'] else '생성 대기'}" for r in rows],
                          detail,self.open_gift,"선물 열기",action_hint="선물을 열면 소장품 전시장에 등록됩니다.",
-                         action_state=lambda r:("선물 열기 (+10 EXP)" if r["title"] else "선물 생성 / 다시 시도",True))
+                         action_state=lambda r:("선물 열기 (+10 EXP)" if r["title"] else "선물 생성 / 다시 시도",True),initial=initial)
     def open_gift(self,r):
         if not r["title"]:
             if r["day"]==self.day:self.start("daily",r["day"])
@@ -2752,7 +2786,12 @@ class Omni(tk.Tk,CloudUI):
     def view_settings(self):
         self.heading("설정","유료 API Key 호출 없이 구독 또는 무료 로컬 AI를 사용합니다.")
         update_row=tk.Frame(self.content,bg=BG);update_row.pack(fill="x",pady=(0,6))
-        self.label(update_row,"현재 v."+__version__,10,fg=MUTED).pack(side="left",padx=(0,8))
+        mode=self.store.get("startup_ui","godot")
+        def toggle_startup():
+            self.store.set("startup_ui","legacy" if mode=="godot" else "godot")
+            self.status.set("다음 실행부터 "+("기존 화면" if mode=="godot" else "Godot")+"으로 시작")
+            self.show("settings")
+        self.button(update_row,"기본: "+("Godot" if mode=="godot" else "기존 화면"),toggle_startup).pack(side="left",padx=(0,5))
         self.button(update_row,"업데이트 확인",self.check_update).pack(side="left")
         if self.available_update:self.button(update_row,"새 버전 설치",self.install_update,True).pack(side="left",padx=5)
         self.button(update_row,"닉네임 설정",self.edit_nickname).pack(side="right")
@@ -3002,7 +3041,7 @@ class Omni(tk.Tk,CloudUI):
             self.results.put(("generated",kind,day,result,profile,references))
         threading.Thread(target=worker,daemon=True).start()
     def poll(self):
-        self.poll_engine_preview()
+        if self.poll_engine_preview():return
         try:message=self.results.get_nowait()
         except queue.Empty:pass
         else:
@@ -3053,14 +3092,14 @@ class Omni(tk.Tk,CloudUI):
             elif typ=="logout":
                 self.login_busy=False;self.profile=message[1];self.status.set("로그아웃 완료" if message[2] else "로컬 로그아웃 완료. 원격 연결은 ChatGPT 설정에서 확인하세요.");self.show("settings")
             elif typ=="update_checked":
-                self.update_busy=False;self.available_update=message[1];self.auto()
+                self._startup_update_done=True;self.update_busy=False;self.available_update=message[1];self.auto()
                 if self.available_update:
                     self.status.set("새 OMNI 버전이 있습니다 · 설정에서 업데이트")
                     if self.page=="settings":self.show("settings")
                     if not message[2] and messagebox.askyesno("업데이트","새 버전이 있습니다. 지금 설치할까요?"):self.install_update()
                 elif not message[2]:messagebox.showinfo("업데이트","현재 최신 버전입니다.")
             elif typ=="update_failed":
-                self.update_busy=False;self.auto()
+                self._startup_update_done=True;self.update_busy=False;self.auto()
                 if not message[1]:messagebox.showerror("업데이트","업데이트 확인 또는 다운로드에 실패했습니다. GitHub Releases를 확인하세요.")
             elif typ=="update_ready":
                 try:
@@ -3090,15 +3129,16 @@ class Omni(tk.Tk,CloudUI):
                     self.generation_diagnostic=(result.warning+" "+result.error).strip()
                     self.status.set(self.generation_diagnostic)
                     if self.page in ("growth","learn","gift"):self.show(self.page)
-                    else:messagebox.showwarning("자동 생성 실패",self.generation_diagnostic)
+                    elif not self._native_hidden:messagebox.showwarning("자동 생성 실패",self.generation_diagnostic)
                 self.cloud_finish(saved_content)
                 if day!=self.day:self.auto()
+        self.maybe_open_default_engine()
         self.after(150,self.poll)
     def close(self):
         if (self.busy or self.login_busy or self.update_busy) and not messagebox.askyesno("종료","AI 생성 중입니다. 종료하면 이번 결과는 저장되지 않을 수 있습니다. 종료할까요?"):return
         if self.cloud_busy:return
         if not self.cloud_exit():return
-        self.dismiss_reward();self.sound.close();self.store.close();self.destroy()
+        self.dismiss_reward();self.sound.close();self.store.close();self.destroy();return True
 
 if __name__=="__main__":
-    if not updater.handle_helper():Omni().mainloop()
+    if not updater.handle_helper():Omni(native_start=True).mainloop()

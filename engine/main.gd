@@ -8,11 +8,11 @@ const PANEL = Color("#172232")
 const EDGE = Color("#39495b")
 const BG = Color("#0e1520")
 const HOTSPOTS = [
-	[0.36, 0.67, "책상 · 오늘의 지식", "learn"],
+	[0.36, 0.67, "책상 · 오늘의 지식", "journal:daily"],
 	[0.76, 0.42, "망원경 · 지식 우주", "map"],
 	[0.16, 0.37, "책장 · 백과사전", "journal:library"],
 	[0.88, 0.66, "진열장 · 소장품", "journal:collection"],
-	[0.79, 0.83, "선물 · 우편함", "gift"],
+	[0.79, 0.83, "선물 · 우편함", "journal:inbox"],
 	[0.60, 0.91, "리트리버 · 동행", "companion"],
 ]
 var folder = ""
@@ -91,8 +91,37 @@ func _ready() -> void:
 		if smoke:
 			get_tree().quit(2)
 		return
+	write_message("ready",{"protocol":PROTOCOL,"nonce":state.get("nonce","")})
+	if not smoke and not args.has("--village-smoke") and not args.has("--journal-smoke") and not args.has("--action-smoke") and capture_path.is_empty():
+		get_tree().auto_accept_quit = false
+	if args.has("--action-smoke"):
+		show_journal("daily")
+		for i in range(200):
+			if not journal_view.waiting:
+				break
+			await get_tree().create_timer(0.05).timeout
+		for i in range(journal_view.loaded.get("cards",[]).size()):
+			if journal_view.loaded.cards[i].status=="학습 대기":
+				journal_view.select_card(i)
+				break
+		for i in range(200):
+			if not journal_view.waiting:
+				break
+			await get_tree().create_timer(0.05).timeout
+		if journal_view.detail_key.is_empty() or not journal_view.loaded.get("detail",{}).has("action"):
+			get_tree().quit(13)
+			return
+		journal_view.activate()
+		for i in range(200):
+			if not journal_view.waiting and not journal_view.action_waiting:
+				break
+			await get_tree().create_timer(0.05).timeout
+		get_tree().quit(0 if journal_view.feedback.text.contains("+10 EXP") and not journal_view.loaded.get("detail",{}).has("action") else 14)
+		return
 	if args.has("--journal") or args.has("--journal-smoke"):
-		show_journal("library" if args.has("--journal-smoke") else "daily")
+		var section_idx = args.find("--journal-section")
+		var starting_section = args[section_idx+1] if section_idx>=0 and section_idx+1<args.size() else "daily"
+		show_journal("library" if args.has("--journal-smoke") else starting_section)
 	if args.has("--journal-smoke"):
 		for i in range(200):
 			if not journal_view.waiting:
@@ -145,7 +174,7 @@ func _ready() -> void:
 				return
 		if bundled_fonts:
 			print("Bundled fonts: ", native_font.get_font_name(), " / ", heading_font.get_font_name())
-		markers[0].pressed.emit()
+		send_page("learn")
 		get_tree().quit(0 if pending else 4)
 
 func load_font(path: String, fallback: Font) -> Font:
@@ -271,7 +300,7 @@ func build_ui() -> void:
 	place(xp_bar, hud, Rect2(16,195,266,14))
 	text_label(hud, Rect2(16,228,266,32), "오늘의 퀘스트", 23, GOLD, heading_font)
 	for i in range(4):
-		var b = action(hud, Rect2(16,270+i*41,266,37), "", ["learn","gift","growth:mission","growth:idea"][i])
+		var b = action(hud, Rect2(16,270+i*41,266,37), "", ["journal:daily","journal:inbox","journal:growth_mission","journal:growth_idea"][i])
 		b.add_theme_stylebox_override("hover",style(Color("#31455a"),GOLD))
 		b.add_theme_stylebox_override("pressed",style(Color("#3d5268"),GOLD))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -281,10 +310,10 @@ func build_ui() -> void:
 		quest_rows.append(lab)
 	count_label = text_label(hud, Rect2(16,444,266,28), "학습 —  ·  소장 —  ·  기록 —", 13, MUTED)
 	connection_label = text_label(hud, Rect2(16,475,266,22), "연결 대기 중", 12, MUTED)
-	var labels = [["오늘의 지식","journal:daily"],["별빛 마을","world_map"],["인생 결산","life_report"],["인생 박물관","life_museum"],["기존 OMNI로","home"]]
+	var labels = [["오늘의 모험","journal:daily"],["별빛 마을","world_map"],["나의 인생","journal:activity"],["전체 기능","journal:features"],["설정","settings"]]
 	for i in range(labels.size()):
 		action(self, Rect2(28+i*214,620,206,46), labels[i][0], labels[i][1], i == 0)
-	text_label(self, Rect2(28,681,938,23), "Godot 8.3  ·  서재, 마을, 모험 수첩", 13, MUTED)
+	text_label(self, Rect2(28,681,938,23), "PROJECT : OMNI 8.5  ·  작은 방에서 시작하는 무한한 세계", 13, MUTED)
 	var license_button = Button.new()
 	license_button.text = "라이선스"
 	license_button.add_theme_font_override("font", native_font)
@@ -346,7 +375,7 @@ func read_state() -> bool:
 			quest_rows[i].text = "%s %s   ·   %s" % ["✓" if q.get("complete",false) else "◇",q.get("title",""),q.get("progress","")]
 			quest_rows[i].add_theme_color_override("font_color", GOLD if q.get("complete",false) else INK)
 	count_label.text = "학습 %s  ·  소장 %s  ·  기록 %s" % [str(int(state.get("knowledge",0))),str(int(state.get("collection",0))),str(int(state.get("notes",0)))]
-	connection_label.text = "기존 OMNI 연결됨 · 읽기 전용"
+	connection_label.text = String(state.get("notice","")) if not String(state.get("notice","")).is_empty() else "계정 기록 연결됨"
 	if not pending:
 		for b in controls:
 			b.disabled = false
@@ -374,7 +403,7 @@ func show_journal(section: String) -> void:
 	journal_view.enter(section)
 
 func close_journal() -> void:
-	if pending:
+	if pending or journal_view.action_waiting:
 		return
 	journal_view.leave()
 	if journal_origin == "village":
@@ -391,7 +420,7 @@ func request_page(page: String) -> void:
 		send_page(page)
 
 func write_message(name: String, req: Dictionary) -> bool:
-	if name not in ["request","discovery","journal_query","journal_open"] or state.is_empty() or pending or folder.is_empty():
+	if name not in ["request","discovery","journal_query","journal_open","journal_action","ready"] or state.is_empty() or pending or folder.is_empty():
 		return false
 	var tmp = folder.path_join(name+".tmp")
 	var file = FileAccess.open(tmp, FileAccess.WRITE)
@@ -442,7 +471,16 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		elif village_view.visible:
 			show_room()
 		else:
+			send_page("exit")
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and not pending:
+		if journal_view != null and journal_view.action_waiting:
+			return
+		if state.is_empty():
 			get_tree().quit()
+		else:
+			send_page("exit")
 
 func show_license() -> void:
 	var dialog = AcceptDialog.new()

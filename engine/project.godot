@@ -1,8 +1,8 @@
-; PROJECT : OMNI — native Godot client beta
+; PROJECT : OMNI — native Godot game client
 config_version=5
 
 [application]
-config/name="PROJECT : OMNI — 별빛 마을 8.2"
+config/name="PROJECT : OMNI — 제2의 인생 8.5"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.6", "GL Compatibility")
 
