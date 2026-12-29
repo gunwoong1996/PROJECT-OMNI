@@ -13,6 +13,7 @@ const HOTSPOTS = [
 	[0.16, 0.37, "책장 · 백과사전", "library"],
 	[0.88, 0.66, "진열장 · 소장품", "collection"],
 	[0.79, 0.83, "선물 · 우편함", "gift"],
+	[0.67, 0.88, "리트리버 · 동행", "companion"],
 ]
 var folder = ""
 var smoke = false
@@ -22,6 +23,16 @@ var elapsed = 0.0
 var last_revision = -1
 var pulse_time = 0.0
 var room: TextureRect
+var dog: TextureRect
+var room_material: ShaderMaterial
+var dog_size = Vector2(136,91) * (750.0 / 768.0)
+var context_label: Label
+var identity_label: Label
+var heading_font: Font
+var strong_font: Font
+var native_font: Font
+var bundled_fonts = false
+var xp_tween: Tween
 var markers: Array[Button] = []
 var controls: Array[Button] = []
 var quest_rows: Array[Label] = []
@@ -35,7 +46,6 @@ var xp_label: Label
 var xp_bar: ProgressBar
 var count_label: Label
 var connection_label: Label
-var native_font = SystemFont.new()
 var pending = false
 
 func _ready() -> void:
@@ -47,8 +57,21 @@ func _ready() -> void:
 	var capture_idx = args.find("--capture")
 	if capture_idx >= 0 and capture_idx + 1 < args.size():
 		capture_path = args[capture_idx + 1]
-	native_font.font_names = PackedStringArray(["Malgun Gothic", "Noto Sans CJK KR", "Noto Sans KR", "Arial"])
-	native_font.allow_system_fallback = true
+	var fallback = SystemFont.new()
+	fallback.font_names = PackedStringArray(["Malgun Gothic", "Noto Sans CJK KR", "Noto Sans KR", "Arial"])
+	fallback.allow_system_fallback = true
+	native_font = load_font("res://fonts/Pretendard-Regular.otf", fallback)
+	strong_font = load_font("res://fonts/Pretendard-SemiBold.otf", fallback)
+	heading_font = load_font("res://fonts/MaruBuri-Regular.woff2", fallback)
+	bundled_fonts = native_font != fallback and strong_font != fallback and heading_font != fallback
+	if args.has("--require-fonts") and (not bundled_fonts or not FileAccess.file_exists("res://fonts/Pretendard-LICENSE.txt") or not FileAccess.file_exists("res://fonts/MaruBuri-LICENSE.txt")):
+		push_error("Bundled Korean fonts unavailable")
+		get_tree().quit(7)
+		return
+	var ui_theme = Theme.new()
+	ui_theme.default_font = native_font
+	ui_theme.default_font_size = 15
+	theme = ui_theme
 	build_ui()
 	if not read_state():
 		connection_label.text = "OMNI 기본 앱에서 실행해 주세요."
@@ -56,6 +79,9 @@ func _ready() -> void:
 			get_tree().quit(2)
 		return
 	if not capture_path.is_empty():
+		var delay_idx = args.find("--capture-delay")
+		if delay_idx >= 0 and delay_idx + 1 < args.size():
+			await get_tree().create_timer(clampf(float(args[delay_idx+1]),0.0,4.0)).timeout
 		await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		var im = get_viewport().get_texture().get_image()
@@ -63,7 +89,7 @@ func _ready() -> void:
 		return
 	if smoke:
 		# Exercise the actual presentation and native action signal.
-		if room.texture == null or state.get("level", 0) < 1 or quest_rows.size() != 4 or ".0" in world_label.text or ".0" in count_label.text or ".0" in xp_label.text or ".0" in rank_label.text:
+		if room.texture == null or dog.texture == null or room_material.get_shader_parameter("cloud_mask") == null or state.get("level", 0) < 1 or quest_rows.size() != 4 or ".0" in world_label.text or ".0" in count_label.text or ".0" in xp_label.text or ".0" in rank_label.text:
 			get_tree().quit(3)
 			return
 		await get_tree().process_frame
@@ -71,8 +97,29 @@ func _ready() -> void:
 			if not Rect2(0,0,1120,720).encloses(b.get_global_rect()):
 				get_tree().quit(6)
 				return
+		if bool(state.get("animation",false)):
+			var old_clock = pulse_time
+			_process(0.2)
+			if pulse_time <= old_clock or dog.scale.y <= 1.0 or not room_material.get_shader_parameter("animated"):
+				get_tree().quit(8)
+				return
+		else:
+			_process(0.2)
+			if dog.scale != Vector2.ONE or room_material.get_shader_parameter("animated"):
+				get_tree().quit(9)
+				return
+		if bundled_fonts:
+			print("Bundled fonts: ", native_font.get_font_name(), " / ", heading_font.get_font_name())
 		markers[0].pressed.emit()
 		get_tree().quit(0 if pending else 4)
+
+func load_font(path: String, fallback: Font) -> Font:
+	if ResourceLoader.exists(path):
+		var font = load(path) as Font
+		if font != null and font.has_char(0xD55C) and font.has_char(0xAE00):
+			font.fallbacks = [fallback]
+			return font
+	return fallback
 
 func style(fill: Color, border: Color = EDGE, radius: int = 6) -> StyleBoxFlat:
 	var s = StyleBoxFlat.new()
@@ -96,10 +143,10 @@ func block(parent: Control, rect: Rect2, fill: Color = PANEL) -> Panel:
 	place(p, parent, rect)
 	return p
 
-func text_label(parent: Control, rect: Rect2, value: String, size_px: int, color: Color = INK) -> Label:
+func text_label(parent: Control, rect: Rect2, value: String, size_px: int, color: Color = INK, font: Font = null) -> Label:
 	var lab = Label.new()
 	lab.text = value
-	lab.add_theme_font_override("font", native_font)
+	lab.add_theme_font_override("font", native_font if font == null else font)
 	lab.add_theme_font_size_override("font_size", size_px)
 	lab.add_theme_color_override("font_color", color)
 	lab.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -110,7 +157,7 @@ func text_label(parent: Control, rect: Rect2, value: String, size_px: int, color
 func action(parent: Control, rect: Rect2, title: String, page: String, accent = false) -> Button:
 	var b = Button.new()
 	b.text = title
-	b.add_theme_font_override("font", native_font)
+	b.add_theme_font_override("font", strong_font)
 	b.add_theme_font_size_override("font_size", 15)
 	b.add_theme_color_override("font_color", BG if accent else INK)
 	b.add_theme_color_override("font_hover_color", BG)
@@ -136,10 +183,12 @@ func build_ui() -> void:
 	bg.color = BG
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	place(bg, self, Rect2(0,0,1120,720))
-	text_label(self, Rect2(28,16,730,27), "✦  PROJECT : OMNI", 19, GOLD)
-	title_label = text_label(self, Rect2(28,46,520,42), "나의 작은 서재", 31)
+	text_label(self, Rect2(28,15,540,27), "✦  PROJECT : OMNI", 18, GOLD, strong_font)
+	title_label = text_label(self, Rect2(28,44,520,45), "나의 작은 서재", 32, INK, heading_font)
 	world_label = text_label(self, Rect2(565,48,527,32), "새로운 엔진 연결 중…", 17, MUTED)
 	world_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	context_label = text_label(self, Rect2(560,15,532,25), "서재에서 발견할 곳을 선택하세요", 15, GOLD)
+	context_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	block(self, Rect2(26,96,756,506), Color("#0a1019"))
 	room = TextureRect.new()
 	room.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -147,18 +196,36 @@ func build_ui() -> void:
 	room.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	room.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	place(room, self, Rect2(29,99,750,500))
+	room_material = ShaderMaterial.new()
+	room_material.shader = preload("res://room.gdshader")
+	room.material = room_material
+	dog = TextureRect.new()
+	dog.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	dog.stretch_mode = TextureRect.STRETCH_SCALE
+	dog.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	dog.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	place(dog, self, Rect2(Vector2(29,99)+Vector2(448,402)*(750.0/768.0),dog_size))
+	dog.pivot_offset = Vector2(dog_size.x/2.0,dog_size.y)
 	for info in HOTSPOTS:
 		var center = Vector2(29 + float(info[0])*750, 99 + float(info[1])*500)
 		var marker = action(self, Rect2(center - Vector2(18,18), Vector2(36,36)), "✦", info[3])
 		marker.tooltip_text = info[2]
 		marker.add_theme_stylebox_override("normal", style(Color("#142435"), GOLD, 18))
 		marker.add_theme_font_size_override("font_size", 18)
+		marker.add_theme_stylebox_override("hover", style(Color("#f0d4a2"), GOLD, 18))
+		marker.add_theme_stylebox_override("pressed", style(Color("#c9a461"), GOLD, 18))
+		marker.mouse_entered.connect(func(): context_label.text = info[2])
+		marker.focus_entered.connect(func(): context_label.text = info[2])
+		marker.mouse_exited.connect(func(): context_label.text = "서재에서 발견할 곳을 선택하세요")
+		marker.focus_exited.connect(func(): context_label.text = "서재에서 발견할 곳을 선택하세요")
 		markers.append(marker)
 	var hud = block(self, Rect2(794,96,298,506))
-	text_label(hud, Rect2(16,11,266,25), "나의 탐구자", 16, MUTED)
-	name_label = text_label(hud, Rect2(16,38,266,37), "연결 대기", 25)
-	level_label = text_label(hud, Rect2(16,80,266,47), "Lv. —", 35, GOLD)
-	rank_label = text_label(hud, Rect2(16,129,266,27), "성장 점수 —", 17, MUTED)
+	text_label(hud, Rect2(16,10,175,25), "나의 탐구자", 15, MUTED)
+	action(hud, Rect2(204,10,78,28), "프로필", "profile")
+	name_label = text_label(hud, Rect2(16,39,266,32), "연결 대기", 24, INK, strong_font)
+	identity_label = text_label(hud, Rect2(16,73,266,22), "", 13, MUTED)
+	level_label = text_label(hud, Rect2(16,97,266,43), "Lv. —", 33, GOLD, strong_font)
+	rank_label = text_label(hud, Rect2(16,140,266,25), "성장 점수 —", 16, MUTED)
 	xp_label = text_label(hud, Rect2(16,168,266,24), "EXP —", 14, MUTED)
 	xp_bar = ProgressBar.new()
 	xp_bar.max_value = 100
@@ -166,9 +233,11 @@ func build_ui() -> void:
 	xp_bar.add_theme_stylebox_override("background", style(Color("#29394a"), EDGE, 4))
 	xp_bar.add_theme_stylebox_override("fill", style(GOLD, GOLD, 4))
 	place(xp_bar, hud, Rect2(16,195,266,14))
-	text_label(hud, Rect2(16,228,266,30), "오늘의 퀘스트", 21, GOLD)
+	text_label(hud, Rect2(16,228,266,32), "오늘의 퀘스트", 23, GOLD, heading_font)
 	for i in range(4):
 		var b = action(hud, Rect2(16,270+i*41,266,37), "", ["learn","gift","growth:mission","growth:idea"][i])
+		b.add_theme_stylebox_override("hover",style(Color("#31455a"),GOLD))
+		b.add_theme_stylebox_override("pressed",style(Color("#3d5268"),GOLD))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		quest_buttons.append(b)
 		# Use the button itself for keyboard navigation; labels show status.
@@ -179,7 +248,7 @@ func build_ui() -> void:
 	var labels = [["오늘의 지식","learn"],["별빛 마을","world_map"],["인생 결산","life_report"],["인생 박물관","life_museum"],["기존 OMNI로","home"]]
 	for i in range(labels.size()):
 		action(self, Rect2(28+i*214,620,206,46), labels[i][0], labels[i][1], i == 0)
-	text_label(self, Rect2(28,681,938,23), "Godot 엔진 베타  ·  기존 기록과 연동  ·  메뉴 선택 시 기존 OMNI 화면에서 이어서 진행", 13, MUTED)
+	text_label(self, Rect2(28,681,938,23), "Godot 서재 8.1  ·  메뉴 선택 시 기존 OMNI에서 이어서 진행", 13, MUTED)
 	var license_button = Button.new()
 	license_button.text = "라이선스"
 	license_button.add_theme_font_override("font", native_font)
@@ -202,19 +271,36 @@ func read_state() -> bool:
 		return false
 	var revision = int(data.get("room_revision", -1))
 	if revision != last_revision:
-		var pic = Image.new()
-		if pic.load(folder.path_join("room.png")) != OK:
-			return false
-		room.texture = ImageTexture.create_from_image(pic)
+		var images: Dictionary = {}
+		for file_name in ["room","sky","cloud-mask","weather-mask","cloud-a","cloud-b","dog"]:
+			var pic = Image.new()
+			if pic.load(folder.path_join(file_name + ".png")) != OK:
+				return false
+			images[file_name] = ImageTexture.create_from_image(pic)
+		room.texture = images["room"]
+		dog.texture = images["dog"]
+		for pair in [["cloud_background","sky"],["cloud_mask","cloud-mask"],["weather_mask","weather-mask"],["cloud_a","cloud-a"],["cloud_b","cloud-b"]]:
+			room_material.set_shader_parameter(pair[0],images[pair[1]])
 		last_revision = revision
 	state = data
+	room_material.set_shader_parameter("night",state.get("phase","") == "밤")
+	room_material.set_shader_parameter("weather",1 if state.get("weather","") == "rain" else (2 if state.get("weather","") == "snow" else 0))
+	identity_label.text = String(state.get("identity",""))
 	var life_day = int(state.get("life_day", 0))
 	world_label.text = "%s  /  %s  ·  %s" % ["%d일차" % life_day if life_day > 0 else "시작일 미확인", state.get("season", ""), state.get("phase", "")]
 	name_label.text = String(state.get("nickname", "초보 탐구자"))
 	level_label.text = "Lv. %02d" % int(state.get("level", 1))
 	rank_label.text = "%s  ·  %sP" % [state.get("rank",""), str(int(state.get("points",0)))]
 	xp_label.text = "EXP   %s / 100" % str(int(state.get("xp",0)))
-	xp_bar.value = float(state.get("xp",0))
+	var target_xp = float(state.get("xp",0))
+	if not is_equal_approx(xp_bar.value,target_xp):
+		if xp_tween != null and xp_tween.is_running():
+			xp_tween.kill()
+		if bool(state.get("animation",false)) and not smoke:
+			xp_tween = create_tween()
+			xp_tween.tween_property(xp_bar,"value",target_xp,0.35).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		else:
+			xp_bar.value = target_xp
 	var quests = state.get("quests", [])
 	if quests is Array and quests.size() == 4:
 		for i in range(4):
@@ -255,13 +341,18 @@ func _process(delta: float) -> void:
 			get_tree().quit()
 			return
 		read_state()
-	if bool(state.get("animation",false)) and not pending:
+	var moving = bool(state.get("animation",false)) and not pending
+	room_material.set_shader_parameter("animated",moving)
+	if moving:
 		pulse_time += delta
+		room_material.set_shader_parameter("clock",pulse_time)
+		dog.scale.y = 1.0 + 0.028*(0.5+0.5*sin(pulse_time*2.1))
 		for i in range(markers.size()):
 			markers[i].modulate.a = 0.82 + 0.18*sin(pulse_time*1.9+i)
 	else:
 		for marker in markers:
 			marker.modulate.a = 1.0
+		dog.scale = Vector2.ONE
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
@@ -269,13 +360,14 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func show_license() -> void:
 	var dialog = AcceptDialog.new()
-	dialog.title = "Godot Engine — 오픈소스 라이선스"
+	dialog.title = "Godot Engine · Pretendard · 마루 부리"
 	dialog.min_size = Vector2i(640,460)
 	var box = TextEdit.new()
 	box.custom_minimum_size = Vector2(620,400)
 	box.editable = false
 	box.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-	box.text = Engine.get_license_text() + "\n\nThird-party copyrights\n" + JSON.stringify(Engine.get_copyright_info(), "  ") + "\n\nThird-party licenses\n" + JSON.stringify(Engine.get_license_info(), "  ")
+	box.add_theme_font_override("font",native_font)
+	box.text = FileAccess.get_file_as_string("res://fonts/Pretendard-LICENSE.txt") + "\n\n" + FileAccess.get_file_as_string("res://fonts/MaruBuri-LICENSE.txt") + "\n\n" + Engine.get_license_text() + "\n\nThird-party copyrights\n" + JSON.stringify(Engine.get_copyright_info(), "  ") + "\n\nThird-party licenses\n" + JSON.stringify(Engine.get_license_info(), "  ")
 	dialog.add_child(box)
 	add_child(dialog)
 	dialog.confirmed.connect(dialog.queue_free)

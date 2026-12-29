@@ -27,9 +27,11 @@ class EngineBridgeTests(unittest.TestCase):
                 self.assertFalse(payload["animation"]);self.assertEqual(len(payload["quests"]),4)
                 self.assertNotIn("private-body",str(payload));self.assertNotIn("secret-token",str(payload))
                 with Image.open(folder/"room.png") as room:self.assertEqual(room.size,(768,512))
+                for name,size in (("dog",(136,91)),("cloud-mask",(768,512)),("sky",(768,512)),("weather-mask",(768,512)),("cloud-a",(94,34))):
+                    with Image.open(folder/(name+".png")) as layer:self.assertEqual(layer.size,size)
                 self.assertEqual(cloud_state.snapshot(s),before)
-                p.refresh(now,"밤","겨울",force=True)
-                self.assertEqual(p.revision,2);self.assertEqual(p.last_state["phase"],"밤")
+                p.refresh(now,"밤","겨울",force=True,weather_code=71)
+                self.assertEqual(p.revision,2);self.assertEqual(p.last_state["phase"],"밤");self.assertEqual(p.last_state["weather"],"snow")
                 engine_bridge.atomic_json(folder/"request.json",{"protocol":1,"nonce":"bad","page":"learn"})
                 self.assertEqual(p.poll(s,now,"밤","겨울"),(True,None))
                 engine_bridge.atomic_json(folder/"request.json",{"protocol":1,"nonce":p.nonce,"page":"drop database"})

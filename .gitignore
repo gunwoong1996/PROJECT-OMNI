@@ -11,3 +11,6 @@ dist/
 secrets.toml
 engine/.godot/
 assets/engine/
+engine/fonts/*.otf
+engine/fonts/*.woff2
+engine/fonts/*.import

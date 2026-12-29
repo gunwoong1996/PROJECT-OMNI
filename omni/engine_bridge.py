@@ -9,11 +9,11 @@ import sys
 import tempfile
 import time
 from PIL import Image
-from . import art, character, decor, footprints, room_growth, rpg_ui
+from . import art, character, decor, footprints, room_growth, rpg_ui, room_animation, festivals
 
 ROOT=Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent.parent))
 PROTOCOL=1
-PAGES=frozenset(("home","learn","library","map","gift","collection","notes","character","activity","growth","growth:mission","growth:idea","world_map","adventure","life_report","life_museum"))
+PAGES=frozenset(("home","learn","library","map","gift","collection","notes","character","activity","growth","growth:mission","growth:idea","world_map","adventure","life_report","life_museum","companion","profile"))
 MAX_REQUEST=1024
 
 def command():
@@ -31,7 +31,7 @@ def atomic_json(path,data):
     tmp.write_text(json.dumps(data,ensure_ascii=False,separators=(",",":")),encoding="utf-8")
     os.replace(tmp,path)
 
-def state(store,day,phase,season,nonce,room_revision):
+def state(store,day,phase,season,nonce,room_revision,weather_code=None):
     k,g,n,lv,xp=store.stats()
     c=character.calculate(store,day)
     quests=rpg_ui.daily_quests(store,day)
@@ -40,6 +40,8 @@ def state(store,day,phase,season,nonce,room_revision):
             "level":lv,"xp":xp,"rank":c.title,"points":c.total,
             "knowledge":k,"collection":g,"notes":n,
             "quests":[{"title":q.title,"progress":q.progress,"complete":q.complete} for q in quests],
+            "identity":festivals.identity(festivals.load(store),day),
+            "weather":room_animation.precipitation(weather_code) or "",
             "animation":store.get("room_animation","1")!="0","room_revision":room_revision}
 
 def read_request(path,nonce):
@@ -70,18 +72,18 @@ class Preview:
         self.store=store;self.folder=None;self.process=None;self.nonce=secrets.token_hex(24)
         self.revision=0;self.last_art=None;self.last_state=None;self.last_refresh=0
 
-    def launch(self,day,phase,season,args=None):
+    def launch(self,day,phase,season,args=None,weather_code=None):
         args=args or command()
         if not args:raise RuntimeError("Godot 실행 파일이 없습니다. 최신 정식 EXE를 사용해 주세요.")
         if self.folder:raise RuntimeError("이미 새 엔진이 실행 중입니다.")
         self.folder=Path(tempfile.mkdtemp(prefix="omni-engine-"))
         try:
-            self.refresh(day,phase,season,force=True)
+            self.refresh(day,phase,season,force=True,weather_code=weather_code)
             self.process=spawn([*args,"--","--bridge-dir",str(self.folder)])
         except BaseException:
             self.close();raise
 
-    def refresh(self,day,phase,season,force=False):
+    def refresh(self,day,phase,season,force=False,weather_code=None):
         if not self.folder:return
         now=time.monotonic()
         if not force and now-self.last_refresh<1:return
@@ -91,17 +93,25 @@ class Preview:
         key=(phase,season,appearance["gender"],composition)
         if key!=self.last_art:
             source=art.BASE/("room_female_atlas.webp" if appearance["gender"]=="female" else "room_atlas.webp")
-            temp=self.folder/"room.tmp.png"
             with Image.open(source) as atlas:
-                art.room_panel(atlas,phase,season,decorations=composition).save(temp)
-            os.replace(temp,self.folder/"room.png")
+                base=art.room_panel(atlas,phase,season,include_dog=False,decorations=composition)
+            scene=room_animation.Scene(base,None,phase,False)
+            dog=art.retriever(phase)
+            layers={"room":base,"sky":scene.cloud_base,
+                    "cloud-mask":scene.cloud_mask.convert("RGB"),"weather-mask":scene.mask.convert("RGB"),
+                    "cloud-a":room_animation.cloud_sprite(phase,0),"cloud-b":room_animation.cloud_sprite(phase,1),
+                    "dog":dog if dog is not None else Image.new("RGBA",(136,91))}
+            for name,image in layers.items():
+                temp=self.folder/(name+".tmp.png")
+                image.save(temp)
+                os.replace(temp,self.folder/(name+".png"))
             self.last_art=key;self.revision+=1
-        payload=state(self.store,day,phase,season,self.nonce,self.revision)
+        payload=state(self.store,day,phase,season,self.nonce,self.revision,weather_code)
         if payload!=self.last_state:
             atomic_json(self.folder/"state.json",payload)
             self.last_state=payload
 
-    def poll(self,store,day,phase,season,blocked=False):
+    def poll(self,store,day,phase,season,blocked=False,weather_code=None):
         if not self.folder:return False,None
         if self.store is not store or blocked:
             self.close();return False,None
@@ -110,7 +120,7 @@ class Preview:
             self.close();return False,page
         if self.process is None or self.process.poll() is not None:
             self.close();return False,None
-        self.refresh(day,phase,season)
+        self.refresh(day,phase,season,weather_code=weather_code)
         return True,None
 
     def close(self):

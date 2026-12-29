@@ -40,11 +40,13 @@ Copy-Item $template (Join-Path $templates "windows_release_x86_64.exe") -Force
 $out = Join-Path $root "assets\engine"
 New-Item -ItemType Directory -Force $out | Out-Null
 $project = Join-Path $root "engine"
+python (Join-Path $root "scripts\prepare_fonts.py")
+if ($LASTEXITCODE -ne 0) { throw "Font preparation failed" }
 & $console --headless --path $project --editor --import --quit
 if ($LASTEXITCODE -ne 0) { throw "Godot import failed" }
 $exe = Join-Path $out "OMNI-Engine.exe"
 & $console --headless --path $project --export-release "Windows Desktop" $exe
 if ($LASTEXITCODE -ne 0 -or !(Test-Path $exe)) { throw "Godot export failed" }
-python (Join-Path $root "scripts\test_engine.py") $exe
+python (Join-Path $root "scripts\test_engine.py") $exe --require-fonts
 if ($LASTEXITCODE -ne 0) { throw "Godot exported executable failed native bridge test" }
 Write-Host "Godot Windows export verified: $exe"

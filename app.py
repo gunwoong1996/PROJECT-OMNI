@@ -67,6 +67,9 @@ class Omni(tk.Tk,CloudUI):
         preview=getattr(self,"_engine_preview",None)
         self._engine_preview=None
         if preview is not None:preview.close()
+    def native_weather_code(self):
+        current=self.weather_current
+        return current.code if current and current.fresh(core.now()) else None
     def open_engine_preview(self):
         if self.cloud_pending or self.cloud_busy or self.update_busy or getattr(self,"_visitor_window",None):
             self.status.set("계정 연결 또는 진행 중인 작업을 먼저 완료해 주세요.");return
@@ -76,7 +79,7 @@ class Omni(tk.Tk,CloudUI):
         self.close_engine_preview()
         preview=engine_bridge.Preview(self.store)
         try:
-            preview.launch(self.day,self.phase,self.season)
+            preview.launch(self.day,self.phase,self.season,weather_code=self.native_weather_code())
         except (OSError,RuntimeError,ValueError) as exc:
             self.status.set("새 엔진 실행 실패 · 기존 OMNI는 그대로 이용할 수 있습니다.")
             messagebox.showwarning("Godot 엔진 베타",str(exc))
@@ -88,13 +91,14 @@ class Omni(tk.Tk,CloudUI):
         if preview is None:return
         try:
             active,page=preview.poll(self.store,self.day,self.phase,self.season,
-                self.cloud_pending or self.cloud_busy or self.update_busy or bool(getattr(self,"_visitor_window",None)))
+                self.cloud_pending or self.cloud_busy or self.update_busy or bool(getattr(self,"_visitor_window",None)),weather_code=self.native_weather_code())
         except (OSError,ValueError,RuntimeError):
             self.close_engine_preview();self.status.set("Godot 연결 종료 · 기존 OMNI는 정상 이용 가능");return
         if not active:
             self.close_engine_preview()
             if page:
                 if page.startswith("growth:"):self.select_growth(page.split(":")[1])
+                elif page=="companion":self.open_guide("guide_home")
                 else:self.show(page)
                 self.deiconify();self.lift();self.focus_force()
             self.status.set("Godot 엔진 종료 · 기존 OMNI 화면")
