@@ -10,7 +10,7 @@ if hasattr(sys.stdout,"reconfigure"):sys.stdout.reconfigure(encoding="utf-8",err
 if hasattr(sys.stderr,"reconfigure"):sys.stderr.reconfigure(encoding="utf-8",errors="backslashreplace")
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from omni import core,engine_bridge,cloud_state,engine_village,discoveries,engine_journal,engine_activity,life,character,engine_studio,decor,room_growth,life_expansion,companion,engine_life,life_story,festivals,engine_extra,engine_system
+from omni import core,engine_bridge,cloud_state,engine_village,discoveries,engine_journal,engine_activity,life,character,engine_studio,decor,room_growth,life_expansion,companion,engine_life,life_story,festivals,engine_extra,engine_system,engine_search
 
 def smoke(args,require_fonts=False):
     with tempfile.TemporaryDirectory() as td:
@@ -205,6 +205,23 @@ def smoke(args,require_fonts=False):
             assert "검증용 탐구자" in html and "검증용 업적" not in html and "검증용 활동" not in html
             assert commands==["prefs","check_update"] and s.get("room_animation")=="0"
             print("Native world, constellation, companion, private exhibit HTML and update/settings requests: PASS")
+            for name in ("journal_query.json","journal_result.json","journal_action_result.json","journal_life.json","life_serial.json","search_query.json","search_result.json"):
+                (p.folder/name).unlink(missing_ok=True)
+            child=subprocess.Popen([*args,"--headless","--","--bridge-dir",str(p.folder),"--quick-smoke",*(["--require-fonts"] if require_fonts else [])],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace")
+            deadline=time.monotonic()+45
+            try:
+                while child.poll() is None and time.monotonic()<deadline:
+                    engine_life.consume(p.folder,s,day,p.nonce)
+                    engine_journal.serve_query(p.folder,s,day,p.nonce)
+                    engine_search.serve(p.folder,s,day,p.nonce)
+                    time.sleep(.03)
+                output=child.communicate(timeout=2)[0];print(output)
+                assert child.returncode==0 and "SCRIPT ERROR" not in output and "ERROR:" not in output,f"Native quick access failed: {child.returncode}"
+            finally:
+                if child.poll() is None:child.kill();child.wait()
+            assert len(engine_search.search(s,day,"고유 검증메모")[0])==1
+            print("Native quick navigation, direct notes/activity forms and local exact-record search: PASS")
+
 
 
         finally:p.close();s.close()

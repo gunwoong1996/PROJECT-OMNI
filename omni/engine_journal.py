@@ -62,7 +62,7 @@ def records(store,day,section):
     if section in engine_extra.SECTIONS:return engine_extra.entries(store,day,section,row)
     return engine_life.rows(store,day,section,row)
 
-def read(path,nonce,fields,limit=4096):
+def read(path,nonce,fields,limit=4096,optional=()):
     # Godot writes by atomic rename, but Windows scanners/read handles can
     # transiently deny reading or unlinking. Never discard an unread request
     # and never execute a request until its file has been consumed.
@@ -79,7 +79,7 @@ def read(path,nonce,fields,limit=4096):
     if raw is None:return None
     try:
         d=json.loads(raw)
-        if not isinstance(d,dict) or set(d)!=set(fields)|{"protocol","nonce"} or type(d["protocol"]) is not int or d["protocol"]!=1 or d["nonce"]!=nonce:return None
+        if not isinstance(d,dict) or not (set(fields)|{"protocol","nonce"} <= set(d) <= set(fields)|{"protocol","nonce"}|set(optional)) or type(d["protocol"]) is not int or d["protocol"]!=1 or d["nonce"]!=nonce:return None
         if not isinstance(d["section"],str) or d["section"] not in SECTIONS:return None
         return d
     except (ValueError,UnicodeError):return None
@@ -104,7 +104,7 @@ def art_for(r):
 
 def serve_query(folder,store,day,nonce):
     from .engine_bridge import atomic_json, atomic_replace
-    q=read(folder/"journal_query.json",nonce,("section","search","page","selected","serial"))
+    q=read(folder/"journal_query.json",nonce,("section","search","page","selected","serial"),optional=("sort",))
     if not q:return False
     if not isinstance(q["search"],str) or len(q["search"])>100 or not isinstance(q["selected"],str) or len(q["selected"])>80 or type(q["page"]) is not int or not 0<=q["page"]<=100000 or type(q["serial"]) is not int or not 1<=q["serial"]<=100000000:return False
     rows=records(store,day,q["section"])
@@ -113,7 +113,14 @@ def serve_query(folder,store,day,nonce):
     if q["section"]=="library" and term.startswith("category:"):
         rows=[r for r in rows if r["tag"].casefold()==term[9:]]
     elif term:rows=[r for r in rows if term in (r["title"]+" "+r["tag"]+" "+r["date"]+" "+r["body"]).casefold()]
+    order=q.get("sort","default")
+    if not isinstance(order,str) or order not in ("default","title","newest","oldest"):return False
+    if order=="title":rows=sorted(rows,key=lambda r:r["title"].casefold())
+    elif order in ("newest","oldest"):rows=sorted(rows,key=lambda r:r["date"],reverse=order=="newest")
     total=len(rows);pages=max(1,(total+SIZE-1)//SIZE);page=min(q["page"],pages-1)
+    if q["selected"]:
+        location=next((i for i,r in enumerate(rows) if r["key"]==q["selected"]),None)
+        if location is not None:page=location//SIZE
     subset=rows[page*SIZE:(page+1)*SIZE]
     selected=next((r for r in subset if r["key"]==q["selected"]),subset[0] if subset else None)
     atlas=Image.new("RGB",(128,72*SIZE),"#172232")

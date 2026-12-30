@@ -51,6 +51,10 @@ var village_view
 var journal_view
 var studio_view
 var settings_view
+var search_view
+var search_origin = "room"
+var quick_menu: Panel
+var search_input: LineEdit
 var settings_origin = "room"
 var studio_origin = "room"
 var journal_origin = "room"
@@ -98,13 +102,17 @@ func _ready() -> void:
 	add_child(settings_view)
 	settings_view.set_size(Vector2(1120,720))
 	settings_view.initialize(self)
+	search_view = preload("res://search_view.gd").new()
+	add_child(search_view)
+	search_view.set_size(Vector2(1120,720))
+	search_view.initialize(self)
 	if not read_state():
 		connection_label.text = "OMNI 기본 앱에서 실행해 주세요."
 		if smoke:
 			get_tree().quit(2)
 		return
 	write_message("ready",{"protocol":PROTOCOL,"nonce":state.get("nonce","")})
-	if not smoke and not args.has("--village-smoke") and not args.has("--journal-smoke") and not args.has("--action-smoke") and not args.has("--collection-smoke") and not args.has("--activity-smoke") and not args.has("--studio-smoke") and not args.has("--life-smoke") and not args.has("--world-smoke") and capture_path.is_empty():
+	if not smoke and not args.has("--village-smoke") and not args.has("--journal-smoke") and not args.has("--action-smoke") and not args.has("--collection-smoke") and not args.has("--activity-smoke") and not args.has("--studio-smoke") and not args.has("--life-smoke") and not args.has("--world-smoke") and not args.has("--quick-smoke") and capture_path.is_empty():
 		get_tree().auto_accept_quit = false
 	if args.has("--life-smoke"):
 		await life_smoke()
@@ -302,6 +310,41 @@ func _ready() -> void:
 		await get_tree().create_timer(0.65).timeout
 		get_tree().quit(0 if not view.visible and room.visible and last_revision>1 else 48)
 		return
+	if args.has("--quick-smoke"):
+		request_page("quick_menu")
+		if not quick_menu.visible:
+			get_tree().quit(91)
+			return
+		request_page("quick_menu")
+		request_page("create:notes")
+		await wait_journal()
+		if not journal_view.life_form.visible or journal_view.section!="notes":
+			get_tree().quit(92)
+			return
+		journal_view.life_form.inputs["body"].text="통합검색 고유 검증메모"
+		journal_view.life_form.submit("create")
+		await wait_journal()
+		close_journal()
+		show_search("고유 검증메모")
+		for i in range(200):
+			if not search_view.waiting:break
+			await get_tree().create_timer(0.05).timeout
+		if search_view.rows.size()!=1 or search_view.rows[0].section!="notes":
+			get_tree().quit(93)
+			return
+		search_view.open_selected()
+		await wait_journal()
+		if not journal_view.visible or journal_view.section!="notes" or "검증메모" not in journal_view.loaded.detail.body:
+			get_tree().quit(94)
+			return
+		close_journal()
+		request_page("create:activity")
+		await wait_journal()
+		if not journal_view.activity_view.visible:
+			get_tree().quit(95)
+			return
+		get_tree().quit(0)
+		return
 	if args.has("--world-smoke"):
 		show_journal("map")
 		await wait_journal()
@@ -377,6 +420,12 @@ func _ready() -> void:
 		return
 	if not capture_path.is_empty():
 		if args.has("--settings-capture"):show_settings()
+		if args.has("--quick-menu-capture"):request_page("quick_menu")
+		if args.has("--search-capture"):
+			show_search("별빛")
+			for i in range(200):
+				if not search_view.waiting:break
+				await get_tree().create_timer(0.05).timeout
 		if args.has("--sky-capture") or args.has("--museum-capture"):
 			await wait_journal()
 			if args.has("--museum-capture"):journal_view.activate()
@@ -539,12 +588,18 @@ func build_ui() -> void:
 	place(bg, self, Rect2(0,0,1120,720))
 	text_label(self, Rect2(28,15,540,27), "✦  PROJECT : OMNI", 18, GOLD, strong_font)
 	title_label = text_label(self, Rect2(28,44,520,45), "나의 작은 서재", 32, INK, heading_font)
-	action(self, Rect2(365,48,174,34), "모험 수첩", "journal")
+	action(self, Rect2(365,48,174,34), "빠른 메뉴", "quick_menu")
 	action(self, Rect2(550,48,174,34), "서재 꾸미기", "studio:decor")
 	world_label = text_label(self, Rect2(738,48,354,32), "새로운 엔진 연결 중…", 17, MUTED)
 	world_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	context_label = text_label(self, Rect2(560,15,532,25), "서재에서 발견할 곳을 선택하세요", 15, GOLD)
-	context_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	search_input = LineEdit.new()
+	search_input.placeholder_text = "내 기록 통합 검색   ·   Ctrl+K"
+	search_input.max_length = 100
+	search_input.add_theme_stylebox_override("normal",style(Color("#192737"),EDGE))
+	place(search_input,self,Rect2(560,12,425,32))
+	search_input.text_submitted.connect(func(term):show_search(term))
+	action(self,Rect2(994,12,98,32),"검색","search")
+	context_label = text_label(self, Rect2(28,603,750,20), "", 13, GOLD)
 	block(self, Rect2(26,96,756,506), Color("#0a1019"))
 	room = TextureRect.new()
 	room.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -602,16 +657,23 @@ func build_ui() -> void:
 		quest_rows.append(lab)
 	count_label = text_label(hud, Rect2(16,444,266,28), "학습 —  ·  소장 —  ·  기록 —", 13, MUTED)
 	connection_label = text_label(hud, Rect2(16,475,266,22), "연결 대기 중", 12, MUTED)
-	var labels = [["오늘의 모험","journal:daily"],["별빛 마을","world_map"],["나의 인생","journal:activity"],["전체 기능","journal:features"],["설정","settings"]]
+	var labels = [["오늘의 지식","journal:daily"],["백과사전","journal:library"],["생각 추가 +","create:notes"],["활동 추가 +","create:activity"],["별빛 마을","world_map"],["설정","settings"]]
 	for i in range(labels.size()):
-		action(self, Rect2(28+i*214,620,206,46), labels[i][0], labels[i][1], i == 0)
-	text_label(self, Rect2(28,681,938,23), "PROJECT : OMNI 9.0  ·  작은 방에서 시작하는 무한한 세계", 13, MUTED)
+		action(self, Rect2(28+i*178,625,172,41), labels[i][0], labels[i][1], i == 0)
+	text_label(self, Rect2(28,681,938,23), "PROJECT : OMNI 9.1  ·  작은 방에서 시작하는 무한한 세계", 13, MUTED)
 	var license_button = Button.new()
 	license_button.text = "라이선스"
 	license_button.add_theme_font_override("font", native_font)
 	license_button.add_theme_font_size_override("font_size", 13)
 	license_button.pressed.connect(show_license)
 	place(license_button, self, Rect2(983,675,109,30))
+	quick_menu = block(self,Rect2(28,96,238,506),Color("#172232"))
+	quick_menu.mouse_filter = Control.MOUSE_FILTER_STOP
+	text_label(quick_menu,Rect2(14,8,136,31),"빠른 메뉴",18,GOLD,strong_font)
+	action(quick_menu,Rect2(158,9,66,30),"접기","quick_menu")
+	var items = [["모험 수첩","journal"],["오늘의 지식","journal:daily"],["백과사전","journal:library"],["소장품","journal:collection"],["별빛 우편함","journal:inbox"],["활동 기록","journal:activity"],["생각 기록","journal:notes"],["나의 인생","journal:profile"],["전체 기능","journal:features"],["별빛 마을","world_map"],["설정","settings"]]
+	for i in range(items.size()):action(quick_menu,Rect2(12,46+i*40,214,36),items[i][0],items[i][1])
+	quick_menu.hide()
 
 # Atomic replacement on Windows can briefly make a file unavailable.
 # Treat an incomplete or inaccessible snapshot as a retry, not a parse error.
@@ -696,15 +758,16 @@ func show_room() -> void:
 	village_view.leave()
 	for node in room_nodes:
 		node.show()
+	quick_menu.hide()
 
-func show_journal(section: String) -> void:
+func show_journal(section: String, key: String = "", create: bool = false) -> void:
 	if pending or state.is_empty():
 		return
 	journal_origin = "village" if village_view.visible else "room"
 	village_view.leave()
 	for node in room_nodes:
 		node.hide()
-	journal_view.enter(section)
+	journal_view.enter(section,key,create)
 
 func close_journal() -> void:
 	if pending or journal_view.action_waiting:
@@ -746,6 +809,15 @@ func studio_to_journal(target: String) -> void:
 		journal_origin = studio_origin
 
 func request_page(page: String) -> void:
+	if page=="quick_menu":
+		quick_menu.visible = not quick_menu.visible
+		return
+	if page=="search":
+		show_search(search_input.text)
+		return
+	if page.begins_with("create:"):
+		show_journal(page.get_slice(":",1),"",true)
+		return
 	if page.begins_with("studio:"):
 		show_studio(page.get_slice(":",1))
 	elif page == "journal" or page.begins_with("journal:"):
@@ -767,7 +839,7 @@ func request_page(page: String) -> void:
 		send_page(page)
 
 func write_message(name: String, req: Dictionary) -> bool:
-	if name not in ["request","discovery","journal_query","journal_open","journal_action","journal_edit","journal_activity","journal_life","world_action","system_request","studio_query","studio_action","ready"] or state.is_empty() or pending or folder.is_empty():
+	if name not in ["request","discovery","journal_query","search_query","journal_open","journal_action","journal_edit","journal_activity","journal_life","world_action","system_request","studio_query","studio_action","ready"] or state.is_empty() or pending or folder.is_empty():
 		return false
 	var tmp = folder.path_join(name+".tmp")
 	var file = FileAccess.open(tmp, FileAccess.WRITE)
@@ -798,7 +870,7 @@ func _process(delta: float) -> void:
 			get_tree().quit()
 			return
 		read_state()
-	var moving = bool(state.get("animation",false)) and not pending and not village_view.visible and not journal_view.visible and not studio_view.visible and not settings_view.visible
+	var moving = bool(state.get("animation",false)) and not pending and not village_view.visible and not journal_view.visible and not studio_view.visible and not settings_view.visible and not search_view.visible
 	room_material.set_shader_parameter("animated",moving)
 	if moving:
 		pulse_time += delta
@@ -811,8 +883,19 @@ func _process(delta: float) -> void:
 			marker.modulate.a = 1.0
 		dog.scale = Vector2.ONE
 
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.ctrl_pressed and event.keycode==KEY_K:
+		show_search()
+		if search_view!=null and search_view.visible:get_viewport().set_input_as_handled()
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
+		if search_view.visible:
+			close_search()
+			return
+		if quick_menu.visible:
+			quick_menu.hide()
+			return
 		if settings_view.visible:
 			close_settings()
 		elif studio_view.visible:
@@ -1021,3 +1104,26 @@ func close_settings() -> void:
 		show_village()
 	else:
 		show_room()
+
+func show_search(term: String = "") -> void:
+	if search_view==null or pending or state.is_empty() or search_view.visible or settings_view.visible or studio_view.visible or village_view.visible:return
+	if journal_view.visible:
+		if journal_view.waiting or journal_view.action_waiting or journal_view.reader.visible or journal_view.life_form.visible or journal_view.activity_view.visible or journal_view.museum_view.visible or journal_view.sky_view.visible:return
+		search_origin = "journal"
+		journal_view.hide()
+	else:
+		search_origin = "room"
+		for node in room_nodes:node.hide()
+	search_view.enter(term)
+
+func close_search() -> void:
+	search_view.leave()
+	if search_origin=="journal":journal_view.show()
+	else:show_room()
+
+func open_search_record(section: String,key: String) -> void:
+	var old_origin = journal_origin if search_origin=="journal" else "room"
+	search_view.leave()
+	if search_origin=="journal":journal_view.leave()
+	show_journal(section,key)
+	journal_origin=old_origin

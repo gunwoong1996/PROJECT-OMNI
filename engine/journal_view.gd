@@ -32,6 +32,8 @@ var titles: Array[Label] = []
 var tags: Array[Label] = []
 var badges: Array[Label] = []
 var search: LineEdit
+var sort_choice: OptionButton
+const SORTS = ["default","newest","oldest","title"]
 var count: Label
 var detail_title: Label
 var detail_meta: Label
@@ -44,6 +46,8 @@ var page_label: Label
 var detail_key = ""
 var reader
 var deferred_search = ""
+var quick_create = false
+var expected_search_key = ""
 var activity_view
 var life_form
 var sky_view
@@ -60,6 +64,7 @@ func initialize(parent_host, path: String) -> void:
 	host.text_label(self,Rect2(28,14,400,25),"✦  PROJECT : OMNI",16,GOLD,host.strong_font)
 	host.text_label(self,Rect2(28,42,600,44),"모험 수첩",32,INK,host.heading_font)
 	button(self,Rect2(932,42,160,38),"돌아가기  ·  Esc",func():host.close_journal())
+	button(self,Rect2(750,42,170,38),"통합 검색",func():host.show_search())
 	for i in range(GROUPS.size()):
 		group_tabs.append(button(self,Rect2(28+i*152,97,148,42),GROUP_LABELS[i],func():switch_section(GROUPS[i][0])))
 	for i in range(SECTIONS.size()):
@@ -77,11 +82,15 @@ func initialize(parent_host, path: String) -> void:
 	search.add_theme_font_override("font",host.native_font)
 	search.add_theme_color_override("font_color",INK)
 	search.add_theme_stylebox_override("normal",host.style(Color("#192737"),EDGE))
-	host.place(search,self,Rect2(28,190,365,36))
+	host.place(search,self,Rect2(28,190,265,36))
 	search.text_submitted.connect(func(_value):do_search())
-	button(self,Rect2(402,190,90,36),"검색",do_search)
-	button(self,Rect2(500,190,80,36),"초기화",func():search.clear();do_search())
-	count = host.text_label(self,Rect2(586,190,100,36),"",14,MUTED)
+	button(self,Rect2(301,190,68,36),"검색",do_search)
+	button(self,Rect2(377,190,72,36),"초기화",func():search.clear();do_search())
+	sort_choice = OptionButton.new()
+	for name in ["기본 순서","최신순","오래된순","제목순"]:sort_choice.add_item(name)
+	host.place(sort_choice,self,Rect2(457,190,140,36))
+	sort_choice.item_selected.connect(func(_idx):do_search())
+	count = host.text_label(self,Rect2(603,190,83,36),"",14,MUTED)
 	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	for i in range(6):
 		var tile = button(self,Rect2(28+(i%2)*330,238+int(i/2.0)*122,320,114),"",func():select_card(i))
@@ -172,11 +181,17 @@ func button(parent: Control, rect: Rect2, title: String, callback: Callable, acc
 	host.place(b,parent,rect)
 	return b
 
-func enter(target: String) -> void:
+func enter(target: String, key: String = "", create: bool = false) -> void:
 	feedback.text = ""
 	show()
 	set_process(true)
-	switch_section(target if target in SECTIONS else "daily")
+	section = target if target in SECTIONS else "daily"
+	quick_create = create
+	expected_search_key = key
+	sort_choice.select(0)
+	search.clear()
+	page = 0
+	query(key)
 
 func leave() -> void:
 	museum_view.close()
@@ -186,6 +201,8 @@ func leave() -> void:
 	life_form.reset()
 	reader.reset()
 	deferred_search = ""
+	quick_create = false
+	expected_search_key = ""
 	confirmation.hide()
 	hide()
 	set_process(false)
@@ -200,6 +217,7 @@ func switch_section(target: String) -> void:
 	feedback.text = ""
 	if section!=target:museum_selected.clear()
 	section = target
+	sort_choice.select(0)
 	search.clear()
 	do_search()
 
@@ -215,6 +233,7 @@ func query(key: String) -> void:
 	wait_time = 0.0
 	detail_key = ""
 	count.text = "불러오는 중"
+	sort_choice.disabled = true
 	open_button.disabled = true
 	action_button.disabled = true
 	action_button.hide()
@@ -237,8 +256,9 @@ func query(key: String) -> void:
 	detail_title.text = "기록을 불러오는 중…"
 	detail_meta.text = LABELS[SECTIONS.find(section)]
 	body.clear()
-	if not host.write_message("journal_query",{"protocol":1,"nonce":host.state.get("nonce",""),"section":section,"search":search.text,"page":page,"selected":key,"serial":serial}):
+	if not host.write_message("journal_query",{"protocol":1,"nonce":host.state.get("nonce",""),"section":section,"search":search.text,"page":page,"selected":key,"serial":serial,"sort":SORTS[sort_choice.selected]}):
 		waiting = false
+		sort_choice.disabled = false
 		detail_title.text = "연결 오류 · 다시 검색해 주세요."
 
 func _process(delta: float) -> void:
@@ -293,6 +313,7 @@ func _process(delta: float) -> void:
 	wait_time += delta
 	if wait_time > 10.0:
 		waiting = false
+		sort_choice.disabled = false
 		detail_title.text = "응답 지연 · 다시 검색해 주세요."
 		return
 	var path = folder.path_join("journal_result.json")
@@ -303,7 +324,14 @@ func _process(delta: float) -> void:
 		return
 	waiting = false
 	loaded = parsed
+	sort_choice.disabled = false
 	render()
+	if not expected_search_key.is_empty():
+		if detail_key!=expected_search_key:feedback.text = "검색한 기록이 변경되었거나 삭제되었습니다."
+		expected_search_key = ""
+	if quick_create:
+		quick_create = false
+		manage()
 	if not deferred_search.is_empty():
 		search.text = deferred_search
 		deferred_search = ""

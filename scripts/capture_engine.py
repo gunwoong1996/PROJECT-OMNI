@@ -6,7 +6,7 @@ import sys
 import tempfile
 import time
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from omni import core,engine_bridge,festivals,engine_journal,engine_activity,life,engine_studio,decor,room_growth,character,life_expansion,engine_life,life_story
+from omni import core,engine_bridge,festivals,engine_journal,engine_activity,life,engine_studio,decor,room_growth,character,life_expansion,engine_life,life_story,engine_search
 
 def main():
     out=Path("ui-preview").resolve();out.mkdir(exist_ok=True)
@@ -33,7 +33,7 @@ def main():
                     log.unlink(missing_ok=True);target.unlink(missing_ok=True)
                     cmd=[str(binary),*driver,"--audio-driver","Dummy","--log-file",str(log),"--","--bridge-dir",str(bridge.folder),"--capture",str(target),"--capture-delay",str(delay),*extra]
                     try:
-                        if "--journal" in extra or "--studio" in extra:
+                        if "--journal" in extra or "--studio" in extra or "--search-capture" in extra:
                             for name in ("journal_query.json","journal_result.json","journal_action.json","journal_action_result.json","studio_query.json","studio_result.json"):(bridge.folder/name).unlink(missing_ok=True)
                             r=subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
                             try:
@@ -43,6 +43,7 @@ def main():
                                     engine_life.consume(bridge.folder,s,day,bridge.nonce)
                                     engine_journal.consume_action(bridge.folder,s,day,bridge.nonce)
                                     engine_journal.serve_query(bridge.folder,s,day,bridge.nonce)
+                                    engine_search.serve(bridge.folder,s,day,bridge.nonce)
                                     engine_studio.serve(bridge.folder,s,day,bridge.nonce,"밤","겨울")
                                     time.sleep(.03)
                                 r.communicate(timeout=2)
@@ -71,6 +72,8 @@ def main():
             life_story.put_philosophy(s,"성장","매일 한 걸음","완벽보다 꾸준함을 선택하자.",day)
             life_story.put_goal(s,"학습","장기","새로운 기술 익히기","한 주에 조금씩 공부하기","2027-06-01",35,day)
             life.save_profile(s,{"occupation":"개발자","interests":"독서와 러닝","intro":"매일 조금씩 배우는 사람"})
+            render(out/"godot-quick-menu.png",0.5,("--quick-menu-capture",))
+            render(out/"godot-search.png",0.5,("--search-capture",))
             render(out/"godot-settings.png",0.5,("--settings-capture",))
             render(out/"godot-world-map.png",0.5,("--journal","--journal-section","map","--sky-capture"))
             render(out/"godot-museum.png",0.5,("--journal","--journal-section","proof","--museum-capture"))

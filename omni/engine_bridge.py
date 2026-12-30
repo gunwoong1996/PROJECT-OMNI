@@ -175,6 +175,8 @@ class Preview:
         if self.last_action and self.last_action["ok"]:
             self.refresh(day,phase,season,force=True,weather_code=weather_code)
         engine_journal.serve_query(self.folder,self.store,day,self.nonce)
+        from . import engine_search
+        engine_search.serve(self.folder,self.store,day,self.nonce)
         engine_studio.serve(self.folder,self.store,day,self.nonce,phase,season)
         opened=engine_journal.read_open(self.folder,self.store,day,self.nonce)
         if opened:

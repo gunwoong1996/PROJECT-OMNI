@@ -132,7 +132,7 @@ func build_reward() -> void:
 	reward_title.max_lines_visible = 2
 	reward_xp = host.text_label(reward_panel,Rect2(45,447,974,38),"",24,GOLD,host.strong_font)
 	reward_xp.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	journal.button(reward_panel,Rect2(260,505,255,40),"수첩으로 돌아가기",close)
+	journal.button(reward_panel,Rect2(260,505,255,40),"연출 닫기 · 수첩으로",close)
 	reward_open = journal.button(reward_panel,Rect2(549,505,255,40),"보관된 기록 보기",open_reward,true)
 	reward_panel.hide()
 
