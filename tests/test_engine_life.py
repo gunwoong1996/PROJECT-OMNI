@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from omni import core,engine_life,engine_bridge,engine_journal,life,life_story,life_expansion,festivals,cloud_state,decor,character
 
 class LifeFormsTests(unittest.TestCase):
@@ -77,3 +78,14 @@ class LifeFormsTests(unittest.TestCase):
             self.assertEqual(festivals.load(other),festivals.load(self.s))
             self.assertEqual(decor.load(other)["gender"],"female")
         finally:other.close()
+
+    def test_transient_read_lock_does_not_drop_request(self):
+        file=self.dir/"journal_life.json"
+        q=dict(protocol=1,nonce="test",section="notes",day=self.day,serial=1,operation="create",key="",revision="",values={"body":"유실 방지"})
+        engine_bridge.atomic_json(file,q)
+        with patch.object(Path,"read_text",side_effect=PermissionError("temporary lock")):
+            self.assertIsNone(engine_life.consume(self.dir,self.s,self.day,"test"))
+        self.assertTrue(file.is_file())
+        self.assertTrue(engine_life.consume(self.dir,self.s,self.day,"test")["ok"])
+        self.assertFalse(file.exists())
+        self.assertEqual(self.s.stats()[4],5)

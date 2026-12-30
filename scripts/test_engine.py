@@ -5,6 +5,9 @@ import subprocess
 import sys
 import tempfile
 import time
+# Windows runner output is commonly cp1252; retain Korean diagnostic messages.
+if hasattr(sys.stdout,"reconfigure"):sys.stdout.reconfigure(encoding="utf-8",errors="backslashreplace")
+if hasattr(sys.stderr,"reconfigure"):sys.stderr.reconfigure(encoding="utf-8",errors="backslashreplace")
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from omni import core,engine_bridge,cloud_state,engine_village,discoveries,engine_journal,engine_activity,life,character,engine_studio,decor,room_growth,life_expansion,companion,engine_life,life_story,festivals

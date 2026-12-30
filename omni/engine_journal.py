@@ -60,16 +60,26 @@ def records(store,day,section):
     return engine_life.rows(store,day,section,row)
 
 def read(path,nonce,fields,limit=4096):
+    # Godot writes by atomic rename, but Windows scanners/read handles can
+    # transiently deny reading or unlinking. Never discard an unread request
+    # and never execute a request until its file has been consumed.
     try:
-        if not path.is_file() or path.is_symlink() or path.stat().st_size>limit:return None
-        d=json.loads(path.read_text(encoding="utf-8"))
+        if not path.is_file() and not path.is_symlink():return None
+        invalid=path.is_symlink() or path.stat().st_size>limit
+        raw=None if invalid else path.read_text(encoding="utf-8")
+    except UnicodeError:
+        raw=None
+    except OSError:
+        return None
+    try:path.unlink()
+    except OSError:return None
+    if raw is None:return None
+    try:
+        d=json.loads(raw)
         if not isinstance(d,dict) or set(d)!=set(fields)|{"protocol","nonce"} or type(d["protocol"]) is not int or d["protocol"]!=1 or d["nonce"]!=nonce:return None
         if not isinstance(d["section"],str) or d["section"] not in SECTIONS:return None
         return d
-    except (OSError,ValueError,UnicodeError):return None
-    finally:
-        try:path.unlink(missing_ok=True)
-        except OSError:pass
+    except (ValueError,UnicodeError):return None
 
 def art_for(r):
     a=r["art"]
