@@ -259,6 +259,7 @@ func _ready() -> void:
 		await wait_studio()
 		var view = studio_view
 		if view.loaded.get("items",[]).size()!=6:
+			print("Studio smoke: query=",view.serial," waiting=",view.waiting," message=",view.message.text," result=",FileAccess.file_exists(folder.path_join("studio_result.json")))
 			get_tree().quit(40)
 			return
 		view.select_item(5)

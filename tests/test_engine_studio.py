@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from omni import core,character,life,life_expansion,decor,room_growth,companion,cloud_state,engine_bridge,engine_studio
 
 class StudioTests(unittest.TestCase):
@@ -69,3 +70,18 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(self.query("room_gallery")["slots"][0]["title"],"삭제된 업적")
         self.assertTrue(self.request(tab="room_gallery",operation="clear",slot=0)["ok"])
         self.assertEqual(self.query("room_gallery")["slots"][0]["title"],"빈 전시 공간")
+
+    def test_transient_request_lock_preserves_query_and_prevents_replay(self):
+        path=self.dir/"studio_query.json"
+        q=dict(protocol=1,nonce="test",tab="decor",serial=1,page=0)
+        fields=("tab","serial","page")
+        engine_bridge.atomic_json(path,q)
+        with patch.object(Path,"read_text",side_effect=PermissionError("temporarily locked")):
+            self.assertIsNone(engine_studio.read(path,"test",fields))
+        self.assertTrue(path.is_file())
+        with patch.object(Path,"unlink",side_effect=PermissionError("temporarily locked")):
+            self.assertIsNone(engine_studio.read(path,"test",fields))
+        self.assertTrue(path.is_file())
+        self.assertEqual(engine_studio.read(path,"test",fields),q)
+        self.assertFalse(path.exists())
+        self.assertIsNone(engine_studio.read(path,"test",fields))

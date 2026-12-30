@@ -11,16 +11,25 @@ def revision(appearance,total):
     return hashlib.sha256(json.dumps([appearance,total],ensure_ascii=False,sort_keys=True).encode()).hexdigest()
 
 def read(path,nonce,fields):
+    # Match journal bridge semantics: a transient Windows file lock must
+    # neither discard an unread request nor allow an action to be replayed.
     try:
-        if not path.is_file() or path.is_symlink() or path.stat().st_size>4096:return None
-        q=json.loads(path.read_text(encoding="utf-8"))
+        if not path.is_file() and not path.is_symlink():return None
+        invalid=path.is_symlink() or path.stat().st_size>4096
+        raw=None if invalid else path.read_text(encoding="utf-8")
+    except UnicodeError:
+        raw=None
+    except OSError:
+        return None
+    try:path.unlink()
+    except OSError:return None
+    if raw is None:return None
+    try:
+        q=json.loads(raw)
         if not isinstance(q,dict) or set(q)!=set(fields)|{"protocol","nonce"} or type(q["protocol"]) is not int or q["protocol"]!=1 or q["nonce"]!=nonce:return None
         if type(q["serial"]) is not int or not 1<=q["serial"]<=100000000 or q["tab"] not in TABS:return None
         return q
-    except (OSError,ValueError,TypeError,UnicodeError):return None
-    finally:
-        try:path.unlink(missing_ok=True)
-        except OSError:pass
+    except (ValueError,TypeError,UnicodeError):return None
 
 def image_file(folder,name,image):
     from .engine_bridge import atomic_replace
