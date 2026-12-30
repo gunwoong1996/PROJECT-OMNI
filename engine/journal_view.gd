@@ -4,11 +4,11 @@ const GOLD = Color("#e2bd7c")
 const INK = Color("#f3e8d6")
 const MUTED = Color("#aab9c9")
 const EDGE = Color("#39495b")
-const SECTIONS = ["daily","library","collection","growth_mission","honor","activity","notes","features","inbox","growth_idea","review","character","profile","skills","timeline","philosophy","journey"]
-const GROUPS = [["daily","inbox","growth_mission","growth_idea"],["library","collection","review"],["profile","activity","character","skills"],["notes","honor","timeline","philosophy","journey"],["features"]]
-const GROUP_LABELS = ["오늘의 모험","탐구와 수집","나의 인생","인생 기록","전체 기능"]
-const LABELS = ["오늘의 지식","백과사전","소장품","현실 미션","명예의 전당","활동 기록","생각 기록","기능 지도","별빛 우편함","발전 아이디어","망각 우체통","능력치","인물도감","스킬트리","인생 연대기","나의 철학","미지의 여정"]
-const EMPTY = ["오늘의 지식을 준비해 보세요.","아직 학습한 지식이 없어요.","별빛 우편함에서 선물을 받아 보세요.","오늘의 성장 추천을 확인해 보세요.","현실에서 이룬 성취를 남겨 보세요.","오늘의 노력을 기록해 보세요.","오늘의 생각을 남겨 보세요.","기능을 찾아보세요.","받지 않은 선물이 없어요.","오늘의 발전 아이디어를 확인해 보세요.","아직 도착한 복습 편지가 없어요.","아직 능력치를 불러오지 못했어요.","나를 소개해 보세요.","활동과 연결할 스킬을 만들어 보세요.","인생의 순간을 남겨 보세요.","나만의 철학을 남겨 보세요.","새 목표를 세워 보세요."]
+const SECTIONS = ["daily","library","collection","growth_mission","honor","activity","notes","features","inbox","growth_idea","review","character","profile","skills","timeline","philosophy","journey","map","connections","connection_graph","festivals","daily_event","event_journal","discoveries","adventure","footprints","life_report","life_museum","proof","companion","milestones"]
+const GROUPS = [["daily","inbox","growth_mission","growth_idea"],["library","collection","review","map","connections","connection_graph"],["profile","activity","character","skills","milestones"],["notes","honor","timeline","philosophy","journey"],["adventure","discoveries","daily_event","festivals","companion"],["footprints","life_report","event_journal","life_museum","proof"],["features"]]
+const GROUP_LABELS = ["오늘의 모험","탐구와 수집","나의 인생","인생 기록","별빛 마을","전시와 결산","전체 기능"]
+const LABELS = ["오늘의 지식","백과사전","소장품","현실 미션","명예의 전당","활동 기록","생각 기록","기능 지도","별빛 우편함","발전 아이디어","망각 우체통","능력치","인물도감","스킬트리","인생 연대기","나의 철학","미지의 여정","지식 우주","연결 실험실","연결망","계절 축제","오늘의 사건","사건 수집록","발견 도감","모험 일지","인생 발자취","인생 결산","인생 박물관","나를 증명하기","동행","성장 배지"]
+const EMPTY = ["오늘의 지식을 준비해 보세요.","아직 학습한 지식이 없어요.","별빛 우편함에서 선물을 받아 보세요.","오늘의 성장 추천을 확인해 보세요.","현실에서 이룬 성취를 남겨 보세요.","오늘의 노력을 기록해 보세요.","오늘의 생각을 남겨 보세요.","기능을 찾아보세요.","받지 않은 선물이 없어요.","오늘의 발전 아이디어를 확인해 보세요.","아직 도착한 복습 편지가 없어요.","아직 능력치를 불러오지 못했어요.","나를 소개해 보세요.","활동과 연결할 스킬을 만들어 보세요.","인생의 순간을 남겨 보세요.","나만의 철학을 남겨 보세요.","새 목표를 세워 보세요.","행성을 발견해 보세요.","서로 다른 지식을 연결해 보세요.","새 연결을 만들어 보세요.","축제를 확인하세요.","오늘의 사건을 확인하세요.","아직 획득한 기념품이 없어요.","마을을 탐험해 보세요.","오늘의 여정을 시작하세요.","발자취를 남겨 보세요.","아직 결산이 없어요.","선택할 기록이 없어요.","선택할 기록이 없어요.","동행과 교감하세요.","배지를 확인하세요."]
 var host
 var folder: String
 var section = "daily"
@@ -46,6 +46,9 @@ var reader
 var deferred_search = ""
 var activity_view
 var life_form
+var sky_view
+var museum_view
+var museum_selected: Dictionary = {}
 var ability_bars: Array[ProgressBar] = []
 
 func initialize(parent_host, path: String) -> void:
@@ -58,7 +61,7 @@ func initialize(parent_host, path: String) -> void:
 	host.text_label(self,Rect2(28,42,600,44),"모험 수첩",32,INK,host.heading_font)
 	button(self,Rect2(932,42,160,38),"돌아가기  ·  Esc",func():host.close_journal())
 	for i in range(GROUPS.size()):
-		group_tabs.append(button(self,Rect2(28+i*214,97,208,42),GROUP_LABELS[i],func():switch_section(GROUPS[i][0])))
+		group_tabs.append(button(self,Rect2(28+i*152,97,148,42),GROUP_LABELS[i],func():switch_section(GROUPS[i][0])))
 	for i in range(SECTIONS.size()):
 		tabs.append(button(self,Rect2(28,148,160,34),LABELS[i],func():switch_section(SECTIONS[i])))
 	confirmation = ConfirmationDialog.new()
@@ -140,6 +143,14 @@ func initialize(parent_host, path: String) -> void:
 	add_child(life_form)
 	life_form.set_size(Vector2(1120,720))
 	life_form.initialize(self)
+	museum_view = preload("res://museum_view.gd").new()
+	add_child(museum_view)
+	museum_view.set_size(Vector2(1120,720))
+	museum_view.initialize(self)
+	sky_view = preload("res://sky_view.gd").new()
+	add_child(sky_view)
+	sky_view.set_size(Vector2(1120,720))
+	sky_view.initialize(self)
 	hide()
 	set_process(false)
 
@@ -168,6 +179,9 @@ func enter(target: String) -> void:
 	switch_section(target if target in SECTIONS else "daily")
 
 func leave() -> void:
+	museum_view.close()
+	sky_view.close()
+	museum_selected.clear()
 	activity_view.reset()
 	life_form.reset()
 	reader.reset()
@@ -184,6 +198,7 @@ func switch_section(target: String) -> void:
 	if waiting or action_waiting:
 		return
 	feedback.text = ""
+	if section!=target:museum_selected.clear()
 	section = target
 	search.clear()
 	do_search()
@@ -213,8 +228,9 @@ func query(key: String) -> void:
 	for i in range(tabs.size()):
 		tabs[i].visible = SECTIONS[i] in GROUPS[group]
 		if tabs[i].visible:
-			tabs[i].position = Vector2(28+GROUPS[group].find(SECTIONS[i])*(132 if GROUPS[group].size()==5 else 167),148)
-			tabs[i].size.x = 126 if GROUPS[group].size()==5 else 160
+			var step = minf(167.0,660.0/GROUPS[group].size())
+			tabs[i].position = Vector2(28+GROUPS[group].find(SECTIONS[i])*step,148)
+			tabs[i].size.x = step-6
 		tabs[i].add_theme_stylebox_override("normal",host.style(Color("#35485d") if SECTIONS[i]==section else Color("#253549"),GOLD if SECTIONS[i]==section else EDGE,8))
 	for c in cards:
 		c.hide()
@@ -321,7 +337,7 @@ func render() -> void:
 		if item.has("ability"):
 			ability_bars[i].value = int(item.ability.progress)
 			ability_bars[i].add_theme_stylebox_override("fill",host.style(Color(item.ability.color),Color(item.ability.color),3))
-		badges[i].text = item.status
+		badges[i].text = "✓ 전시 선택" if museum_selected.has(item.key) else item.status
 		cards[i].tooltip_text = item.title
 		cards[i].add_theme_stylebox_override("normal",host.style(Color("#2c3f51") if item.key==detail_key else Color("#1b2939"),GOLD if item.key==detail_key else EDGE,8))
 		pictures[i].texture = null
@@ -364,6 +380,36 @@ func render() -> void:
 		action_button.show()
 		action_button.disabled = false
 		action_button.text = "수정 / 삭제" if detail.life_form.can_delete else "수정"
+	if detail.has("world_action"):
+		action_button.show()
+		action_button.disabled = false
+		action_button.text = String(detail.world_label)
+	if section=="companion" and detail.has("life_form"):
+		open_button.text = "동행 이름 수정"
+	if section=="daily_event" and detail.has("jump"):
+		open_button.text = "기록하러 가기"
+	if section=="map":
+		action_button.show()
+		action_button.disabled = detail_key.is_empty()
+		action_button.text = "이 분야의 지식 탐험"
+		open_button.text = "지식 연결 실험실"
+	if section in ["map","connection_graph"]:
+		manage_button.text = "별자리 지도 열기"
+	if section=="connection_graph":
+		action_button.show()
+		action_button.disabled = false
+		action_button.text = "연결 실험실"
+	if section=="discoveries":
+		action_button.show()
+		action_button.disabled = false
+		action_button.text = "마을 탐험하기"
+	if section in ["life_museum","proof"]:
+		action_button.show()
+		action_button.disabled = not detail.get("selectable",false)
+		action_button.text = "전시 선택 해제" if museum_selected.has(detail_key) else "전시에 선택"
+		manage_button.text = "선택한 기록 관람  (%d)" % museum_selected.size()
+		manage_button.disabled = museum_selected.is_empty()
+		open_button.text = "기존 전시 / 상세 관리"
 	if not action_button.visible:
 		body.size.y = 257
 	else:
@@ -382,8 +428,20 @@ func open_record(key: String) -> void:
 	if section=="features" and key=="gift":
 		switch_section("inbox")
 		return
-	if section=="features" and key in ["character","profile","skills","timeline","philosophy","journey","review","notes","honor"]:
+	if section=="features" and key in SECTIONS:
 		switch_section(key)
+		return
+	if section=="features" and key=="settings":
+		host.show_settings()
+		return
+	if section=="map" and not key.is_empty():
+		switch_section("connections")
+		return
+	if section=="daily_event" and not key.is_empty() and loaded.detail.has("jump"):
+		switch_section("daily" if loaded.detail.jump=="learn" else String(loaded.detail.jump))
+		return
+	if section=="companion" and not key.is_empty() and loaded.detail.has("life_form"):
+		life_form.show_form(loaded.detail.life_form)
 		return
 	if host.write_message("journal_open",{"protocol":1,"nonce":host.state.get("nonce",""),"section":section,"key":key}):
 		host.pending = true
@@ -392,7 +450,11 @@ func open_record(key: String) -> void:
 
 func manage() -> void:
 	if waiting or action_waiting:return
-	if section=="activity":
+	if section in ["map","connection_graph"]:
+		if not loaded.get("graph",{}).is_empty():sky_view.enter(loaded.graph)
+	elif section in ["life_museum","proof"]:
+		museum_view.enter(museum_selected.values())
+	elif section=="activity":
 		activity_view.show_form({},String(loaded.get("day","")))
 	elif loaded.get("new_form") is Dictionary:
 		life_form.show_form(loaded.new_form)
@@ -401,6 +463,26 @@ func manage() -> void:
 
 func activate() -> void:
 	if waiting or action_waiting:
+		return
+	if section in ["life_museum","proof"]:
+		if museum_selected.has(detail_key):museum_selected.erase(detail_key)
+		elif loaded.detail.get("selectable",false):museum_selected[detail_key]=loaded.detail.duplicate(true)
+		render()
+		return
+	if section=="map":
+		var category = detail_key
+		switch_section("library")
+		deferred_search = "category:"+category
+		return
+	if section=="connection_graph":
+		switch_section("connections")
+		return
+	if section=="discoveries":
+		host.close_journal()
+		host.show_village()
+		return
+	if loaded.get("detail",{}).has("world_action"):
+		send_world()
 		return
 	if loaded.get("detail",{}).has("life_form"):
 		life_form.show_form(loaded.detail.life_form)
@@ -492,3 +574,13 @@ func send_life(op: String, data: Dictionary, values: Dictionary) -> void:
 		life_form.set_busy(true)
 	else:
 		life_form.finish_error("저장 요청 실패 · 다시 시도해 주세요.")
+
+func send_world() -> void:
+	if waiting or action_waiting:return
+	var d: Dictionary = loaded.detail
+	if host.write_message("world_action",{"protocol":1,"nonce":host.state.get("nonce",""),"day":loaded.day,"section":section,"key":detail_key,"action":d.world_action,"serial":action_serial+1}):
+		action_serial += 1
+		action_waiting = true
+		action_elapsed = 0.0
+		action_button.disabled = true
+		feedback.text = "기록 저장 중…"

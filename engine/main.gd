@@ -50,6 +50,8 @@ var pending = false
 var village_view
 var journal_view
 var studio_view
+var settings_view
+var settings_origin = "room"
 var studio_origin = "room"
 var journal_origin = "room"
 var room_nodes: Array[Node] = []
@@ -92,13 +94,17 @@ func _ready() -> void:
 	add_child(studio_view)
 	studio_view.set_size(Vector2(1120,720))
 	studio_view.initialize(self,folder)
+	settings_view = preload("res://settings_view.gd").new()
+	add_child(settings_view)
+	settings_view.set_size(Vector2(1120,720))
+	settings_view.initialize(self)
 	if not read_state():
 		connection_label.text = "OMNI 기본 앱에서 실행해 주세요."
 		if smoke:
 			get_tree().quit(2)
 		return
 	write_message("ready",{"protocol":PROTOCOL,"nonce":state.get("nonce","")})
-	if not smoke and not args.has("--village-smoke") and not args.has("--journal-smoke") and not args.has("--action-smoke") and not args.has("--collection-smoke") and not args.has("--activity-smoke") and not args.has("--studio-smoke") and not args.has("--life-smoke") and capture_path.is_empty():
+	if not smoke and not args.has("--village-smoke") and not args.has("--journal-smoke") and not args.has("--action-smoke") and not args.has("--collection-smoke") and not args.has("--activity-smoke") and not args.has("--studio-smoke") and not args.has("--life-smoke") and not args.has("--world-smoke") and capture_path.is_empty():
 		get_tree().auto_accept_quit = false
 	if args.has("--life-smoke"):
 		await life_smoke()
@@ -296,6 +302,48 @@ func _ready() -> void:
 		await get_tree().create_timer(0.65).timeout
 		get_tree().quit(0 if not view.visible and room.visible and last_revision>1 else 48)
 		return
+	if args.has("--world-smoke"):
+		show_journal("map")
+		await wait_journal()
+		if journal_view.loaded.get("graph",{}).get("nodes",[]).size()!=8:
+			get_tree().quit(81)
+			return
+		journal_view.manage()
+		if not journal_view.sky_view.visible:
+			get_tree().quit(82)
+			return
+		journal_view.sky_view.close()
+		journal_view.switch_section("companion")
+		await wait_journal()
+		journal_view.activate()
+		await wait_journal()
+		if journal_view.action_waiting:
+			get_tree().quit(83)
+			return
+		journal_view.switch_section("proof")
+		await wait_journal()
+		journal_view.activate()
+		journal_view.manage()
+		if not journal_view.museum_view.visible or journal_view.museum_view.items.size()!=1:
+			get_tree().quit(84)
+			return
+		journal_view.museum_view.export_html(folder.path_join("test-exhibit.html"))
+		journal_view.museum_view.close()
+		journal_view.switch_section("life_report")
+		await wait_journal()
+		if journal_view.loaded.get("total",0)<1:
+			get_tree().quit(85)
+			return
+		show_settings()
+		settings_view.select(1)
+		settings_view.anim.button_pressed = false
+		settings_view.store_prefs()
+		await get_tree().create_timer(1.5).timeout
+		settings_view.select(0)
+		settings_view.send("check_update")
+		await get_tree().create_timer(1.5).timeout
+		get_tree().quit(0)
+		return
 	if args.has("--studio"):
 		var studio_index = args.find("--studio-tab")
 		show_studio(args[studio_index+1] if studio_index>=0 and studio_index+1<args.size() else "decor")
@@ -328,6 +376,11 @@ func _ready() -> void:
 		get_tree().quit(0 if village_smoke() else 10)
 		return
 	if not capture_path.is_empty():
+		if args.has("--settings-capture"):show_settings()
+		if args.has("--sky-capture") or args.has("--museum-capture"):
+			await wait_journal()
+			if args.has("--museum-capture"):journal_view.activate()
+			journal_view.manage()
 		if args.has("--reader-capture"):
 			for i in range(200):
 				if not journal_view.waiting:
@@ -552,7 +605,7 @@ func build_ui() -> void:
 	var labels = [["오늘의 모험","journal:daily"],["별빛 마을","world_map"],["나의 인생","journal:activity"],["전체 기능","journal:features"],["설정","settings"]]
 	for i in range(labels.size()):
 		action(self, Rect2(28+i*214,620,206,46), labels[i][0], labels[i][1], i == 0)
-	text_label(self, Rect2(28,681,938,23), "PROJECT : OMNI 8.9  ·  작은 방에서 시작하는 무한한 세계", 13, MUTED)
+	text_label(self, Rect2(28,681,938,23), "PROJECT : OMNI 9.0  ·  작은 방에서 시작하는 무한한 세계", 13, MUTED)
 	var license_button = Button.new()
 	license_button.text = "라이선스"
 	license_button.add_theme_font_override("font", native_font)
@@ -598,6 +651,7 @@ func read_state() -> bool:
 			room_material.set_shader_parameter(pair[0],images[pair[1]])
 		last_revision = revision
 	state = data
+	if settings_view != null:settings_view.sync(state.get("system",{}))
 	if not village_view.sync_state(state):
 		return false
 	room_material.set_shader_parameter("night",state.get("phase","") == "밤")
@@ -698,11 +752,22 @@ func request_page(page: String) -> void:
 		show_journal(page.get_slice(":",1) if ":" in page else "daily")
 	elif page == "world_map":
 		show_village()
+	elif page == "settings":
+		show_settings()
+	elif page in ["world_library","world_observatory","world_training","world_museum","world_archive"]:
+		var locations = {"world_library":"library","world_observatory":"map","world_training":"character","world_museum":"collection","world_archive":"profile"}
+		show_journal(locations[page])
+	elif page == "learn":
+		show_journal("daily")
+	elif page == "gift":
+		show_journal("inbox")
+	elif page in journal_view.SECTIONS:
+		show_journal(page)
 	else:
 		send_page(page)
 
 func write_message(name: String, req: Dictionary) -> bool:
-	if name not in ["request","discovery","journal_query","journal_open","journal_action","journal_edit","journal_activity","journal_life","studio_query","studio_action","ready"] or state.is_empty() or pending or folder.is_empty():
+	if name not in ["request","discovery","journal_query","journal_open","journal_action","journal_edit","journal_activity","journal_life","world_action","system_request","studio_query","studio_action","ready"] or state.is_empty() or pending or folder.is_empty():
 		return false
 	var tmp = folder.path_join(name+".tmp")
 	var file = FileAccess.open(tmp, FileAccess.WRITE)
@@ -733,7 +798,7 @@ func _process(delta: float) -> void:
 			get_tree().quit()
 			return
 		read_state()
-	var moving = bool(state.get("animation",false)) and not pending and not village_view.visible and not journal_view.visible and not studio_view.visible
+	var moving = bool(state.get("animation",false)) and not pending and not village_view.visible and not journal_view.visible and not studio_view.visible and not settings_view.visible
 	room_material.set_shader_parameter("animated",moving)
 	if moving:
 		pulse_time += delta
@@ -748,10 +813,16 @@ func _process(delta: float) -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
-		if studio_view.visible:
+		if settings_view.visible:
+			close_settings()
+		elif studio_view.visible:
 			close_studio()
 		elif journal_view.visible:
-			if journal_view.life_form.visible:
+			if journal_view.sky_view.visible:
+				journal_view.sky_view.close()
+			elif journal_view.museum_view.visible:
+				journal_view.museum_view.close()
+			elif journal_view.life_form.visible:
 				journal_view.life_form.close()
 			elif journal_view.activity_view.visible:
 				journal_view.activity_view.close()
@@ -766,7 +837,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and not pending:
-		if (journal_view != null and journal_view.action_waiting) or (studio_view != null and studio_view.action_waiting):
+		if (settings_view != null and settings_view.locking) or (journal_view != null and journal_view.action_waiting) or (studio_view != null and studio_view.action_waiting):
 			return
 		if state.is_empty():
 			get_tree().quit()
@@ -832,7 +903,7 @@ func village_smoke() -> bool:
 		if not Rect2(0,0,1120,720).encloses(b.get_global_rect()):
 			return false
 	village_view.interact()
-	return pending
+	return journal_view.visible and journal_view.section=="library"
 
 func wait_journal() -> void:
 	for i in range(220):
@@ -932,3 +1003,21 @@ func life_smoke() -> void:
 			get_tree().quit(60)
 			return
 	get_tree().quit(0)
+
+func show_settings() -> void:
+	if pending or state.is_empty():return
+	settings_origin = "journal" if journal_view.visible else ("village" if village_view.visible else "room")
+	if journal_view.visible:journal_view.hide()
+	village_view.leave()
+	for node in room_nodes:node.hide()
+	settings_view.enter()
+
+func close_settings() -> void:
+	if settings_view.locking:return
+	settings_view.hide()
+	if settings_origin=="journal":
+		journal_view.show()
+	elif settings_origin=="village":
+		show_village()
+	else:
+		show_room()

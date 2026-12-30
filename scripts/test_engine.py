@@ -10,7 +10,7 @@ if hasattr(sys.stdout,"reconfigure"):sys.stdout.reconfigure(encoding="utf-8",err
 if hasattr(sys.stderr,"reconfigure"):sys.stderr.reconfigure(encoding="utf-8",errors="backslashreplace")
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from omni import core,engine_bridge,cloud_state,engine_village,discoveries,engine_journal,engine_activity,life,character,engine_studio,decor,room_growth,life_expansion,companion,engine_life,life_story,festivals
+from omni import core,engine_bridge,cloud_state,engine_village,discoveries,engine_journal,engine_activity,life,character,engine_studio,decor,room_growth,life_expansion,companion,engine_life,life_story,festivals,engine_extra,engine_system
 
 def smoke(args,require_fonts=False):
     with tempfile.TemporaryDirectory() as td:
@@ -49,7 +49,8 @@ def smoke(args,require_fonts=False):
             assert engine_village.consume_discovery(p.folder/"discovery.json",s,day,p.nonce,engine_bridge.PROTOCOL)
             assert day in discoveries.load(s)["days"]
             assert cloud_state.snapshot(s)["tables"]==village_before["tables"]
-            assert engine_bridge.read_request(p.folder/"request.json",p.nonce)=="world_library"
+            assert json.loads((p.folder/"journal_query.json").read_text(encoding="utf-8"))["section"]=="library"
+            (p.folder/"journal_query.json").unlink(missing_ok=True)
             print("Godot village movement, conversation, discovery, return, door interaction: PASS")
             journal_before=cloud_state.snapshot(s)
             child=subprocess.Popen([*args,"--headless","--","--bridge-dir",str(p.folder),"--journal-smoke",*(["--require-fonts"] if require_fonts else [])],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace")
@@ -180,6 +181,31 @@ def smoke(args,require_fonts=False):
                 assert life.load(life_store)["profile"]["occupation"]=="개발자"
                 print("Native personal notes, honor, timeline, philosophy history, goals, skills and profile: PASS")
             finally:life_store.close()
+            p.store=s;p.refresh(day,"밤","겨울",force=True)
+            for name in ("journal_query.json","journal_result.json","journal_action_result.json","world_action.json","world_serial.json","system_request.json"):
+                (p.folder/name).unlink(missing_ok=True)
+            commands=[]
+            child=subprocess.Popen([*args,"--headless","--","--bridge-dir",str(p.folder),"--world-smoke",*(["--require-fonts"] if require_fonts else [])],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace")
+            deadline=time.monotonic()+45
+            try:
+                while child.poll() is None and time.monotonic()<deadline:
+                    engine_extra.consume(p.folder,s,day,p.nonce)
+                    engine_journal.serve_query(p.folder,s,day,p.nonce)
+                    q=engine_system.read(p.folder,p.nonce)
+                    if q:
+                        commands.append(q["command"])
+                        if q["command"]=="prefs":engine_system.save_prefs(s,q["values"])
+                    time.sleep(.03)
+                output=child.communicate(timeout=2)[0];print(output)
+                assert child.returncode==0 and "SCRIPT ERROR" not in output and "ERROR:" not in output,f"Native world failed: {child.returncode}"
+            finally:
+                if child.poll() is None:child.kill();child.wait()
+            assert day in companion.load(s)["days"]
+            html=(p.folder/"test-exhibit.html").read_text(encoding="utf-8")
+            assert "검증용 탐구자" in html and "검증용 업적" not in html and "검증용 활동" not in html
+            assert commands==["prefs","check_update"] and s.get("room_animation")=="0"
+            print("Native world, constellation, companion, private exhibit HTML and update/settings requests: PASS")
+
 
         finally:p.close();s.close()
 if __name__=="__main__":

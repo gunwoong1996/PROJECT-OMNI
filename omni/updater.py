@@ -56,12 +56,13 @@ def verify(path,sha,size):
         f.seek(0)
         if hashlib.file_digest(f,"sha256").hexdigest()!=sha:raise ValueError("Checksum mismatch")
 
-def download(release):
+def download(release,progress=None):
     if not can_install():raise RuntimeError("Windows EXE only")
     target=Path(sys.executable).resolve()
     folder=Path(tempfile.mkdtemp(prefix=".omni-update-",dir=target.parent))
     path=folder/ASSET
     try:
+        last=-5
         with urlopen(Request(release["url"],headers={"User-Agent":"PROJECT-OMNI"}),timeout=45) as r, path.open("wb") as f:
             if urlsplit(r.geturl()).scheme!="https":raise ValueError("HTTPS required")
             total=0
@@ -69,6 +70,9 @@ def download(release):
                 total+=len(chunk)
                 if total>release["size"]:raise ValueError("Download exceeds expected size")
                 f.write(chunk)
+                if progress:
+                    percent=min(100,total*100//release["size"])
+                    if percent>=last+5 or percent==100:progress(percent);last=percent
         verify(path,release["sha256"],release["size"])
         return {"file":str(path),"sha":release["sha256"],"size":release["size"],"target":str(target)}
     except Exception:

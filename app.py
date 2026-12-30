@@ -13,7 +13,7 @@ from omni import core, ai, chatgpt, local_ai, provider, updater, __version__
 from omni.art import room_image, galaxy
 from omni import knowledge_art, collectible_art, weather, knowledge, sources
 from PIL import Image, ImageTk
-from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio, world, character, decor, daily_event, adventure, solar, residents, companion, discoveries, footprints, room_growth, knowledge_links, festivals, soundscape, life_museum, life_report, engine_bridge
+from omni import ui_theme, cloud_state, rpg_ui, record_images, life, navigation, life_expansion, life_story, portfolio, world, character, decor, daily_event, adventure, solar, residents, companion, discoveries, footprints, room_growth, knowledge_links, festivals, soundscape, life_museum, life_report, engine_bridge, engine_system
 from omni.cloud_ui import CloudUI
 
 FONT="Malgun Gothic"
@@ -37,7 +37,7 @@ FUTURE={}
 class Omni(tk.Tk,CloudUI):
     def __init__(self,native_start=False):
         super().__init__()
-        self._native_start_pending=native_start;self._startup_update_done=False;self._native_hidden=False
+        self._native_update=False;self._native_update_status="업데이트 확인 가능";self._native_update_progress=0;self._native_start_pending=native_start;self._startup_update_done=False;self._native_hidden=False
         global FONT,DISPLAY_FONT
         FONT,DISPLAY_FONT=ui_theme.fonts(self)
         self.title("PROJECT : OMNI — 제2의 인생")
@@ -106,16 +106,28 @@ class Omni(tk.Tk,CloudUI):
         # processing a native discovery at midnight.
         if self.day!=core.now().date().isoformat():return
         preview.source_pending=self.source_pending
+        preview.system_info={
+            "tag":self.available_update.get("tag","") if self.available_update else "",
+            "update_busy":bool(self.update_busy and self._native_update),
+            "update_status":self._native_update_status,"progress":self._native_update_progress,
+            "account":self.cloud_status[:180],
+            "ai":("연결됨 · "+self.profile.get("email","ChatGPT")[:100]) if self.profile.get("subject") else "연결되지 않음",
+            "has_scope":chatgpt.DIRECT in self.profile.get("scopes",[]),
+            "busy":bool(self.busy or self.login_busy or self.cloud_busy or self.cloud_pending)}
+
         preview.notice=("새 버전 · 설정에서 업데이트" if self.available_update else
                         "오늘의 콘텐츠 준비 중…" if self.busy else
                         "콘텐츠 확인 필요 · 기존 메뉴에서 확인" if self.generation_diagnostic else
                         "저장 확인 필요 · 설정에서 동기화" if self.cloud_sync and "지연" in self.cloud_status else "")
         try:
             active,page=preview.poll(self.store,self.day,self.phase,self.season,
-                self.cloud_pending or self.cloud_busy or self.update_busy or bool(getattr(self,"_visitor_window",None)),weather_code=self.native_weather_code())
+                self.cloud_pending or self.cloud_busy or (self.update_busy and not self._native_update) or bool(getattr(self,"_visitor_window",None)),weather_code=self.native_weather_code())
         except (OSError,ValueError,RuntimeError):
             self.close_engine_preview();self.reveal_legacy();self.status.set("Godot 연결 종료 · 기존 OMNI는 정상 이용 가능");return
         if active:
+            if preview.system_action:
+                self.native_system_action(preview.system_action)
+                return
             if preview.last_action and preview.last_action.get("ok"):
                 if not preview.last_action.get("managed"):self.sound.effect("reward")
                 self.status.set(preview.last_action["message"])
@@ -153,6 +165,48 @@ class Omni(tk.Tk,CloudUI):
                 else:self.show(page)
                 self.reveal_legacy()
             self.status.set("기존 기능 화면 · 상단 게임 홈에서 돌아가기")
+    def native_system_action(self,request):
+        # No token/password enters the file bridge. Existing protected account
+        # and browser authorization dialogs are retained for exceptional flows.
+        command=request["command"];v=request["values"]
+        if self.update_busy:return
+        if command in ("releases","ai_usage","ollama"):
+            webbrowser.open({"releases":updater.RELEASES,"ai_usage":chatgpt.USAGE_URL,"ollama":"https://ollama.com/download/windows"}[command]);return
+        if command=="check_update":
+            self._native_update=True;self._native_update_status="새 버전 확인 중…";self._native_update_progress=0
+            self.check_update(silent=True);return
+        if command=="install_update":
+            if not self.available_update or self.busy or self.login_busy or self.cloud_pending or self.cloud_busy:
+                self._native_update_status="진행 중인 작업이 끝난 후 다시 시도해 주세요.";return
+            if not updater.can_install():
+                webbrowser.open(updater.RELEASES);self._native_update_status="Windows EXE에서 자동 설치 가능";return
+            self._native_update=True;self.update_busy=True;self._native_update_status="다운로드 및 SHA-256 검증 중…";self._native_update_progress=0
+            release=dict(self.available_update)
+            def worker():
+                try:self.results.put(("update_ready",updater.download(release,lambda percent:self.results.put(("native_update_progress",percent)))))
+                except Exception:self.results.put(("update_failed",True))
+            threading.Thread(target=worker,daemon=True).start();return
+        if self.busy or self.login_busy or self.cloud_pending or self.cloud_busy:
+            self._native_update_status="진행 중인 작업을 먼저 끝내 주세요.";return
+        try:
+            if command=="prefs":
+                engine_system.save_prefs(self.store,v)
+                self.sound.configure(*soundscape.preferences(self.store));self._native_update_status="환경 설정 저장 완료";return
+            if command=="ai_prefs":
+                engine_system.save_ai(self.store,v,chatgpt.DIRECT in self.profile.get("scopes",[]))
+                self.reload_device_preferences();self.attempted.discard(self.day);self._native_update_status="AI 설정 저장 완료";self.auto();return
+            if command=="generate_daily":
+                self.attempted.discard(self.day);self.auto();self._native_update_status="오늘의 콘텐츠 확인 요청";return
+        except ValueError as exc:
+            self._native_update_status=str(exc);return
+        if command in ("account_dialog","ai_dialog","sync_dialog","recovery_ui","time_settings"):
+            # Explicit advanced management route: retain every original function.
+            self.close_engine_preview();self.reveal_legacy();self.show("settings")
+            if command=="account_dialog":self.cloud_dialog()
+            elif command=="sync_dialog":self.cloud_reconnect()
+            elif command=="time_settings":self.open_time_settings()
+            elif command=="ai_dialog":self.choose_account()
+
     def reload_device_preferences(self):
         self.profile=chatgpt.load(); self.model=self.store.get("plan_model",ai.DEFAULT_MODEL)
         self.plan_enabled=self.store.get("plan_enabled","0")=="1"
@@ -3096,25 +3150,30 @@ class Omni(tk.Tk,CloudUI):
                 self.login_busy=False;self.login_diagnostic=message[1];self.status.set("ChatGPT 연결 실패 · 설정에서 오류 세부 정보 확인");self.show("settings")
             elif typ=="logout":
                 self.login_busy=False;self.profile=message[1];self.status.set("로그아웃 완료" if message[2] else "로컬 로그아웃 완료. 원격 연결은 ChatGPT 설정에서 확인하세요.");self.show("settings")
+            elif typ=="native_update_progress":
+                self._native_update_progress=message[1]
             elif typ=="update_checked":
                 self._startup_update_done=True;self.update_busy=False;self.available_update=message[1];self.auto()
+                self._native_update_status="새 버전 설치 가능" if self.available_update else "현재 최신 버전입니다."
+                self._native_update=False;self._native_update_progress=0
                 if self.available_update:
                     self.status.set("새 OMNI 버전이 있습니다 · 설정에서 업데이트")
                     if self.page=="settings":self.show("settings")
                     if not message[2] and messagebox.askyesno("업데이트","새 버전이 있습니다. 지금 설치할까요?"):self.install_update()
                 elif not message[2]:messagebox.showinfo("업데이트","현재 최신 버전입니다.")
             elif typ=="update_failed":
+                native=self._native_update;self._native_update=False;self._native_update_status="확인 또는 다운로드 실패 · 다시 시도해 주세요.";self._native_update_progress=0
                 self._startup_update_done=True;self.update_busy=False;self.auto()
-                if not message[1]:messagebox.showerror("업데이트","업데이트 확인 또는 다운로드에 실패했습니다. GitHub Releases를 확인하세요.")
+                if not message[1] and not native:messagebox.showerror("업데이트","업데이트 확인 또는 다운로드에 실패했습니다. GitHub Releases를 확인하세요.")
             elif typ=="update_ready":
                 try:
                     if not self.cloud_exit():
-                        self.update_busy=False;self.after(150,self.poll);return
+                        self.update_busy=False;self._native_update=False;self._native_update_status="클라우드 저장 확인 필요 · 설치 취소";self.after(150,self.poll);return
                     self.close_engine_preview()
                     updater.launch(message[1])
                     self.store.close();self.destroy();return
                 except Exception:
-                    self.update_busy=False;messagebox.showerror("업데이트","설치 시작에 실패했습니다. GitHub Releases에서 EXE를 받아 실행하세요.")
+                    self.update_busy=False;self._native_update=False;self._native_update_status="설치 시작 실패";self.reveal_legacy();messagebox.showerror("업데이트","설치 시작에 실패했습니다. GitHub Releases에서 EXE를 받아 실행하세요.")
             elif typ=="generated":
                 _,kind,day,result,profile,*extras=message;self.busy=False;self.profile=profile
                 self.plan_paused=result.paused;self.store.set("plan_paused",str(int(result.paused)))

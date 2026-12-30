@@ -75,9 +75,10 @@ def rows(store,day,section,row):
 
 def consume(folder,store,today,nonce):
     from .engine_journal import read
+    from . import engine_extra
     from .engine_bridge import atomic_json
     q=read(folder/"journal_life.json",nonce,("section","day","serial","operation","key","revision","values"),limit=220000)
-    if not q or q["section"] not in SECTIONS or type(q["serial"]) is not int or not 1<=q["serial"]<=100000000:return None
+    if not q or q["section"] not in SECTIONS+engine_extra.FORM_SECTIONS or type(q["serial"]) is not int or not 1<=q["serial"]<=100000000:return None
     if any(not isinstance(q[k],str) for k in ("day","operation","key","revision")) or len(q["key"])>80 or len(q["revision"])>64 or q["operation"] not in ("create","edit","delete"):return None
     if not isinstance(q["values"],dict) or any(not isinstance(v,str) for v in q["values"].values()):return None
     latest=folder/"life_serial.json"
@@ -90,6 +91,11 @@ def consume(folder,store,today,nonce):
     if q["day"]==today:
         try:
             section,op,key=q["section"],q["operation"],q["key"]
+            if section in engine_extra.FORM_SECTIONS:
+                message=engine_extra.mutate_form(store,today,section,op,key,q["revision"],q["values"])
+                result.update(ok=True,message=message)
+                atomic_json(folder/"journal_action_result.json",result)
+                return result
             schema=fields(section,today,key);values=q["values"]
             if not schema:raise ValueError("잘못된 기록 종류")
             if op=="create":

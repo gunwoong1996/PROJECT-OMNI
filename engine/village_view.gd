@@ -81,7 +81,7 @@ func initialize(parent: Control, path: String) -> void:
 	button(self,Rect2(594,674,118,32),"발견 도감",func(): host.request_page("discoveries"))
 	button(self,Rect2(718,674,118,32),"오늘의 사건",func(): host.request_page("daily_event"))
 	button(self,Rect2(842,674,118,32),"계절 축제",func(): host.request_page("festivals"))
-	button(self,Rect2(966,674,126,32),"기존 마을로",func(): host.send_page("world_map"))
+	button(self,Rect2(966,674,126,32),"서재로",func(): host.show_room())
 	next_button.disabled = true
 	hide()
 

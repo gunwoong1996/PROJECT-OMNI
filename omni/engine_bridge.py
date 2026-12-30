@@ -9,7 +9,7 @@ import sys
 import tempfile
 import time
 from PIL import Image
-from . import art, character, decor, footprints, room_growth, rpg_ui, room_animation, festivals, engine_village, adventure, daily_event, engine_journal, engine_activity, engine_studio, engine_life
+from . import art, character, decor, footprints, room_growth, rpg_ui, room_animation, festivals, engine_village, adventure, daily_event, engine_journal, engine_activity, engine_studio, engine_life, engine_extra, engine_system
 
 ROOT=Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent.parent))
 PROTOCOL=1
@@ -83,7 +83,7 @@ class Preview:
     def __init__(self,store):
         self.store=store;self.folder=None;self.process=None;self.nonce=secrets.token_hex(24)
         self.revision=0;self.last_art=None;self.last_state=None;self.last_refresh=0
-        self.village_revision=0;self.last_village=None;self.start_node="home";self.selected_record=None;self.ready=False;self.notice="";self.last_action=None;self.source_pending=set();self.started=0.0
+        self.village_revision=0;self.last_village=None;self.start_node="home";self.selected_record=None;self.ready=False;self.notice="";self.last_action=None;self.source_pending=set();self.started=0.0;self.system_info={};self.system_action=None;self.system_serial=0
 
     def launch(self,day,phase,season,args=None,weather_code=None,start_scene="room",start_node="home"):
         args=args or command()
@@ -131,6 +131,7 @@ class Preview:
             self.village_revision+=1;self.last_village=village_key
         payload=state(self.store,day,phase,season,self.nonce,self.revision,weather_code)
         payload["notice"]=self.notice[:120]
+        payload["system"]={**engine_system.defaults(self.store),**self.system_info}
         payload["village_revision"]=self.village_revision
         payload["village"]=engine_village.metadata(self.store,day,phase,kind,self.start_node)
         if payload!=self.last_state:
@@ -151,6 +152,13 @@ class Preview:
             except (OSError,ValueError,UnicodeError):pass
             if not self.ready and self.started and time.monotonic()-self.started>20:
                 self.close();return False,None
+        self.system_action=None
+        system_request=engine_system.read(self.folder,self.nonce)
+        if system_request and system_request["serial"]>self.system_serial:
+            self.system_serial=system_request["serial"];self.system_action=system_request
+            return True,None
+        if self.system_info.get("update_busy"):
+            self.refresh(day,phase,season,weather_code=weather_code);return True,None
         if engine_village.consume_discovery(self.folder/"discovery.json",self.store,day,self.nonce,PROTOCOL):
             self.refresh(day,phase,season,force=True,weather_code=weather_code)
         self.last_action=engine_journal.consume_action(self.folder,self.store,day,self.nonce)
@@ -160,6 +168,8 @@ class Preview:
         if activity:self.last_action=activity
         personal=engine_life.consume(self.folder,self.store,day,self.nonce)
         if personal:self.last_action=personal
+        world_action=engine_extra.consume(self.folder,self.store,day,self.nonce)
+        if world_action:self.last_action=world_action
         studio=engine_studio.consume(self.folder,self.store,day,self.nonce)
         if studio:self.last_action=studio
         if self.last_action and self.last_action["ok"]:

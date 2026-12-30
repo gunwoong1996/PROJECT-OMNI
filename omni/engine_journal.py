@@ -2,10 +2,12 @@
 import json
 import hashlib
 from PIL import Image, ImageDraw, ImageOps
-from . import knowledge_art, collectible_art, life, life_expansion, adventure, character, engine_activity, engine_life
+from . import knowledge_art, collectible_art, life, life_expansion, adventure, character, engine_activity, engine_life, engine_extra
 
 SIZE=6
 SECTIONS={"inbox":"gift","daily":"learn","library":"library","review":"review","collection":"collection","growth":"growth","growth_mission":"growth:mission","growth_idea":"growth:idea","honor":"honor","activity":"activity","character":"character","notes":"notes","features":"feature_atlas","timeline":"timeline","philosophy":"philosophy","journey":"journey","skills":"skills","profile":"profile"}
+SECTIONS.update({k:k for k in engine_extra.SECTIONS})
+SECTIONS["milestones"]="honor"
 FEATURES=(
  ("profile","나의 인물도감","인생","닉네임, 생일, 나를 표현하는 프로필"),("character","능력치","성장","나의 능력과 탐험 등급"),("skills","인생 스킬트리","성장","실제 활동으로 키워가는 능력"),
  ("journey","미지의 여정","성장","목표와 장기 계획"),("map","지식 우주","탐구","발견한 지식의 별자리"),("review","망각 우체통","탐구","이전에 배운 지식 복습"),
@@ -57,6 +59,7 @@ def records(store,day,section):
         return [row(r["id"],r["body"].splitlines()[0][:100] if r["body"].splitlines() else "생각 기록","생각",r["created"][:10],"개인 기록",r["body"],"notes") for r in store.rows("SELECT * FROM notes WHERE deleted=0 ORDER BY id DESC")]
     if section=="features":
         return [row(k,t,c,"","기능 열기",b,k) for k,t,c,b in FEATURES]
+    if section in engine_extra.SECTIONS:return engine_extra.entries(store,day,section,row)
     return engine_life.rows(store,day,section,row)
 
 def read(path,nonce,fields,limit=4096):
@@ -86,6 +89,9 @@ def art_for(r):
     if a and a[0]=="knowledge":return knowledge_art.illustration(a[1],a[2],1,a[3])[0]
     if a and a[0]=="gift":return collectible_art.illustration(a[1],a[2],1)
     if a and a[0]=="honor":return adventure.keepsake(6,True)
+    if a:
+        image=engine_extra.art(a)
+        if image is not None:return image
     if r["page"]=="gift":return knowledge_art.envelope(2)
     # Original symbolic icon, not an image of the actual record.
     im=Image.new("RGB",(128,72),"#253547");d=ImageDraw.Draw(im)
@@ -104,7 +110,9 @@ def serve_query(folder,store,day,nonce):
     rows=records(store,day,q["section"])
     term=q["search"].strip().casefold()
     all_rows=rows
-    if term:rows=[r for r in rows if term in (r["title"]+" "+r["tag"]+" "+r["date"]+" "+r["body"]).casefold()]
+    if q["section"]=="library" and term.startswith("category:"):
+        rows=[r for r in rows if r["tag"].casefold()==term[9:]]
+    elif term:rows=[r for r in rows if term in (r["title"]+" "+r["tag"]+" "+r["date"]+" "+r["body"]).casefold()]
     total=len(rows);pages=max(1,(total+SIZE-1)//SIZE);page=min(q["page"],pages-1)
     subset=rows[page*SIZE:(page+1)*SIZE]
     selected=next((r for r in subset if r["key"]==q["selected"]),subset[0] if subset else None)
@@ -119,11 +127,17 @@ def serve_query(folder,store,day,nonce):
     tmp=folder/"journal-art.tmp.png";atlas.save(tmp);atomic_replace(tmp,folder/"journal-art.png")
     detail={k:(selected[k][:20000] if k=="body" else selected[k]) for k in ("key","title","tag","date","status","body")} if selected else {}
     if selected:
+        if q["section"] in ("life_museum","proof"):detail["selectable"]=len(selected["body"])<=20000
         detail.update(action_for(q["section"],selected))
         if "answer" in selected:detail["answer"]=selected["answer"][:20000]
         if "activity" in selected:detail["activity"]=selected["activity"]
         edit=editable(store,q["section"],selected["key"])
         if edit:detail["edit"]=edit
+        for k in ("world_action","world_label","jump"):
+            if k in selected:detail[k]=selected[k]
+        if q["section"] in engine_extra.FORM_SECTIONS:
+            f=engine_extra.form(store,day,q["section"],selected["key"])
+            if f:detail["life_form"]=f
         if q["section"] in engine_life.SECTIONS:
             f=engine_life.form(store,day,q["section"],selected["key"])
             if f:detail["life_form"]=f
@@ -144,7 +158,13 @@ def serve_query(folder,store,day,nonce):
     elif q["section"]=="character":
         c=character.calculate(store,day);summary={"done":c.total,"target":0,"label":c.title,"next_rank":c.next_rank[1] if c.next_rank else "최고 등급","rank_percent":c.rank_percent}
     new_form=engine_life.form(store,day,q["section"],"") if q["section"] in engine_life.SECTIONS else None
-    atomic_json(folder/"journal_result.json",dict(new_form=new_form,protocol=1,nonce=nonce,serial=q["serial"],section=q["section"],day=day,page=page,pages=pages,total=total,cards=cards,detail=detail,summary=summary))
+    if q["section"] in engine_extra.FORM_SECTIONS:new_form=engine_extra.form(store,day,q["section"],"")
+    graph={}
+    if q["section"] in ("map","connection_graph"):
+        from . import knowledge_links,core
+        learned=knowledge_links.learned(store)
+        graph={"nodes":[{"name":cat,"count":sum(r["category"]==cat for r in learned.values())} for cat in core.CATEGORIES],"edges":[{"a":a,"b":b,"count":n} for (a,b),n in knowledge_links.edges(store).items()]}
+    atomic_json(folder/"journal_result.json",dict(graph=graph,new_form=new_form,protocol=1,nonce=nonce,serial=q["serial"],section=q["section"],day=day,page=page,pages=pages,total=total,cards=cards,detail=detail,summary=summary))
     return True
 
 def read_open(folder,store,day,nonce):
