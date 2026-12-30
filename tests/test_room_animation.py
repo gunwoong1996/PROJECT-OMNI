@@ -46,3 +46,17 @@ class RoomAnimationTests(unittest.TestCase):
             full=motion.Scene(base,None,"밤",True).frame(.5)
             self.assertNotEqual(empty.tobytes(),full.tobytes())
             self.assertEqual(empty.crop((0,0,600,512)).tobytes(),full.crop((0,0,600,512)).tobytes())
+
+    def test_avatar_pixels_unchanged_in_weather(self):
+        for filename in ("room_atlas.webp","room_female_atlas.webp"):
+            with Image.open(art.BASE/filename) as atlas:
+                for phase in art.PHASES:
+                    base=art.room_panel(atlas,phase,"겨울",include_dog=False)
+                    scene=motion.Scene(base,None,phase,False)
+                    box=(351,220,385,260)
+                    self.assertIsNone(scene.details.crop(box).getbbox())
+                    self.assertIsNone(scene.mask.crop(box).getbbox())
+                    for code in (None,3,45,61,71):
+                        self.assertEqual(scene.frame(1.8,code).crop(box).tobytes(),base.crop(box).tobytes(),(filename,phase,code))
+        self.assertEqual(motion.condition(45),"fog")
+        self.assertEqual(motion.condition(3),"cloud")

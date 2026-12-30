@@ -25,6 +25,7 @@ var pulse_time = 0.0
 var room: TextureRect
 var dog: TextureRect
 var room_material: ShaderMaterial
+var dog_material: ShaderMaterial
 var dog_size = Vector2(136,91) * (750.0 / 768.0)
 var context_label: Label
 var identity_label: Label
@@ -492,7 +493,7 @@ func _ready() -> void:
 		return
 	if smoke:
 		# Exercise the actual presentation and native action signal.
-		if room.texture == null or dog.texture == null or room_material.get_shader_parameter("cloud_mask") == null or state.get("level", 0) < 1 or quest_rows.size() != 4 or ".0" in world_label.text or ".0" in count_label.text or ".0" in xp_label.text or ".0" in rank_label.text:
+		if room.texture == null or dog.texture == null or room_material.get_shader_parameter("cloud_mask") == null or room_material.get_shader_parameter("detail_mask")==null or state.get("level", 0) < 1 or quest_rows.size() != 4 or ".0" in world_label.text or ".0" in count_label.text or ".0" in xp_label.text or ".0" in rank_label.text:
 			get_tree().quit(3)
 			return
 		await get_tree().process_frame
@@ -503,12 +504,12 @@ func _ready() -> void:
 		if bool(state.get("animation",false)):
 			var old_clock = pulse_time
 			_process(0.2)
-			if pulse_time <= old_clock or dog.scale.y <= 1.0 or not room_material.get_shader_parameter("animated"):
+			if pulse_time <= old_clock or dog.scale != Vector2.ONE or not dog_material.get_shader_parameter("animated") or not room_material.get_shader_parameter("animated"):
 				get_tree().quit(8)
 				return
 		else:
 			_process(0.2)
-			if dog.scale != Vector2.ONE or room_material.get_shader_parameter("animated"):
+			if dog.scale != Vector2.ONE or dog_material.get_shader_parameter("animated") or room_material.get_shader_parameter("animated"):
 				get_tree().quit(9)
 				return
 		if bundled_fonts:
@@ -617,6 +618,9 @@ func build_ui() -> void:
 	dog.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	place(dog, self, Rect2(Vector2(29,99)+Vector2(448,402)*(750.0/768.0),dog_size))
 	dog.pivot_offset = Vector2(dog_size.x/2.0,dog_size.y)
+	dog_material = ShaderMaterial.new()
+	dog_material.shader = preload("res://dog.gdshader")
+	dog.material = dog_material
 	for info in HOTSPOTS:
 		var center = Vector2(29 + float(info[0])*750, 99 + float(info[1])*500)
 		var marker = action(self, Rect2(center - Vector2(18,18), Vector2(36,36)), "✦", info[3])
@@ -660,7 +664,7 @@ func build_ui() -> void:
 	var labels = [["오늘의 지식","journal:daily"],["백과사전","journal:library"],["생각 추가 +","create:notes"],["활동 추가 +","create:activity"],["별빛 마을","world_map"],["설정","settings"]]
 	for i in range(labels.size()):
 		action(self, Rect2(28+i*178,625,172,41), labels[i][0], labels[i][1], i == 0)
-	text_label(self, Rect2(28,681,938,23), "PROJECT : OMNI 9.1  ·  작은 방에서 시작하는 무한한 세계", 13, MUTED)
+	text_label(self, Rect2(28,681,938,23), "PROJECT : OMNI 9.2  ·  작은 방에서 시작하는 무한한 세계", 13, MUTED)
 	var license_button = Button.new()
 	license_button.text = "라이선스"
 	license_button.add_theme_font_override("font", native_font)
@@ -702,14 +706,14 @@ func read_state() -> bool:
 	var revision = int(data.get("room_revision", -1))
 	if revision != last_revision:
 		var images: Dictionary = {}
-		for file_name in ["room","sky","cloud-mask","weather-mask","cloud-a","cloud-b","dog"]:
+		for file_name in ["room","sky","cloud-mask","weather-mask","detail-mask","cloud-a","cloud-b","dog"]:
 			var pic = Image.new()
 			if pic.load(folder.path_join(file_name + ".png")) != OK:
 				return false
 			images[file_name] = ImageTexture.create_from_image(pic)
 		room.texture = images["room"]
 		dog.texture = images["dog"]
-		for pair in [["cloud_background","sky"],["cloud_mask","cloud-mask"],["weather_mask","weather-mask"],["cloud_a","cloud-a"],["cloud_b","cloud-b"]]:
+		for pair in [["cloud_background","sky"],["cloud_mask","cloud-mask"],["weather_mask","weather-mask"],["detail_mask","detail-mask"],["cloud_a","cloud-a"],["cloud_b","cloud-b"]]:
 			room_material.set_shader_parameter(pair[0],images[pair[1]])
 		last_revision = revision
 	state = data
@@ -717,7 +721,9 @@ func read_state() -> bool:
 	if not village_view.sync_state(state):
 		return false
 	room_material.set_shader_parameter("night",state.get("phase","") == "밤")
-	room_material.set_shader_parameter("weather",1 if state.get("weather","") == "rain" else (2 if state.get("weather","") == "snow" else 0))
+	room_material.set_shader_parameter("weather",{"rain":1,"snow":2,"fog":3,"cloud":4}.get(state.get("weather",""),0))
+	room_material.set_shader_parameter("daylight",float(state.get("daylight",0.5)))
+	dog_material.set_shader_parameter("night",state.get("phase","")=="밤")
 	identity_label.text = String(state.get("identity",""))
 	var life_day = int(state.get("life_day", 0))
 	world_label.text = "%s  /  %s  ·  %s" % ["%d일차" % life_day if life_day > 0 else "시작일 미확인", state.get("season", ""), state.get("phase", "")]
@@ -872,10 +878,11 @@ func _process(delta: float) -> void:
 		read_state()
 	var moving = bool(state.get("animation",false)) and not pending and not village_view.visible and not journal_view.visible and not studio_view.visible and not settings_view.visible and not search_view.visible
 	room_material.set_shader_parameter("animated",moving)
+	dog_material.set_shader_parameter("animated",moving)
 	if moving:
 		pulse_time += delta
 		room_material.set_shader_parameter("clock",pulse_time)
-		dog.scale.y = 1.0 + 0.028*(0.5+0.5*sin(pulse_time*2.1))
+		dog_material.set_shader_parameter("clock",pulse_time)
 		for i in range(markers.size()):
 			markers[i].modulate.a = 0.82 + 0.18*sin(pulse_time*1.9+i)
 	else:

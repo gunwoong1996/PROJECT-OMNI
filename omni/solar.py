@@ -30,3 +30,12 @@ def phase(stamp):
     if t<rise+timedelta(hours=2):return "아침"
     if t>=setting-timedelta(hours=1):return "저녁"
     return "낮"
+
+def illumination(stamp):
+    """Continuous ambient daylight over a twilight interval around rise/set."""
+    if stamp.tzinfo is None:raise ValueError("시간대가 포함된 날짜 필요")
+    t=stamp.astimezone(KST);rise,setting=times(t.date())
+    def smooth(x):
+        x=max(0.,min(1.,x))
+        return x*x*(3-2*x)
+    return smooth((t-rise).total_seconds()/3600+.5)*smooth((setting-t).total_seconds()/3600+.5)

@@ -101,6 +101,10 @@ def main():
                 region=(int(w*.25),int(h*.16),int(w*.46),int(h*.38))
                 diff=ImageChops.difference(a.convert("RGB").crop(region),b.convert("RGB").crop(region))
                 assert diff.getbbox(),"Window animation did not change pixels"
+                # At the documented room bounds (1120×720 design resolution),
+                # the head/neck is fixed while the surrounding effects change.
+                neck=(int((29+351*750/768)*w/1120),int((99+220*500/512)*h/720),int((29+385*750/768)*w/1120),int((99+260*500/512)*h/720))
+                assert not ImageChops.difference(a.convert("RGB").crop(neck),b.convert("RGB").crop(neck)).getbbox(),"Avatar neck pixels changed"
             bridge.refresh(day,"낮","봄",force=True,weather_code=63)
             render(out/"godot-room-day.png",0.9)
             render(out/"godot-village-day.png",0.6,("--village",))

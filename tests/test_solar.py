@@ -27,3 +27,13 @@ class SolarTests(unittest.TestCase):
                 self.assertEqual(a.date(),d);self.assertEqual(b.date(),d)
                 self.assertTrue(timedelta(hours=9)<b-a<timedelta(hours=16))
                 d+=timedelta(days=1)
+
+    def test_continuous_illumination(self):
+        a,b=solar.times(date(2026,12,30))
+        offsets=(-60,-30,-15,0,15,30,60)
+        morning=[solar.illumination(a+timedelta(minutes=n)) for n in offsets]
+        evening=[solar.illumination(b+timedelta(minutes=n)) for n in offsets]
+        self.assertEqual(morning,sorted(morning))
+        self.assertEqual(evening,sorted(evening,reverse=True))
+        self.assertEqual((morning[0],morning[-1],evening[-1]),(0.,1.,0.))
+        self.assertAlmostEqual(solar.illumination(a),.5)

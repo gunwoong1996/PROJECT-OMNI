@@ -9,7 +9,7 @@ import sys
 import tempfile
 import time
 from PIL import Image
-from . import art, character, decor, footprints, room_growth, rpg_ui, room_animation, festivals, engine_village, adventure, daily_event, engine_journal, engine_activity, engine_studio, engine_life, engine_extra, engine_system
+from . import core, solar, art, character, decor, footprints, room_growth, rpg_ui, room_animation, festivals, engine_village, adventure, daily_event, engine_journal, engine_activity, engine_studio, engine_life, engine_extra, engine_system
 
 ROOT=Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent.parent))
 PROTOCOL=1
@@ -53,7 +53,8 @@ def state(store,day,phase,season,nonce,room_revision,weather_code=None):
             "knowledge":k,"collection":g,"notes":n,
             "quests":[{"title":q.title,"progress":q.progress,"complete":q.complete} for q in quests],
             "identity":festivals.identity(festivals.load(store),day),
-            "weather":room_animation.precipitation(weather_code) or "",
+            "weather":room_animation.condition(weather_code),
+            "daylight":round(solar.illumination(core.now()),2) if core.now().date().isoformat()==day else {"아침":.65,"낮":1.,"저녁":.4,"밤":0.}.get(phase,.5),
             "animation":store.get("room_animation","1")!="0","room_revision":room_revision}
 
 def read_request(path,nonce):
@@ -113,7 +114,7 @@ class Preview:
             scene=room_animation.Scene(base,None,phase,False)
             dog=art.retriever(phase)
             layers={"room":base,"sky":scene.cloud_base,
-                    "cloud-mask":scene.cloud_mask.convert("RGB"),"weather-mask":scene.mask.convert("RGB"),
+                    "cloud-mask":scene.cloud_mask.convert("RGB"),"weather-mask":scene.mask.convert("RGB"),"detail-mask":scene.details,
                     "cloud-a":room_animation.cloud_sprite(phase,0),"cloud-b":room_animation.cloud_sprite(phase,1),
                     "dog":dog if dog is not None else Image.new("RGBA",(136,91))}
             for name,image in layers.items():

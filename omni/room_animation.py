@@ -13,6 +13,7 @@ INTERVAL=83  # 12 fps, smooth pixel motion without busy looping
 DOG_POSITION=(448,402)
 RAIN={51,53,55,56,57,61,63,65,66,67,80,81,82,95,96,99}
 SNOW={71,73,75,77,85,86}
+FOG={45,48}
 SKY=((327,25,369,70),(375,25,464,70),(472,37,499,70),
      (332,76,369,128),(375,76,464,128),(472,76,527,128),
      (296,135,336,145),(343,135,369,145),(375,135,464,145),(472,135,527,145))
@@ -74,6 +75,28 @@ def cloud_sprite(phase,variant):
 
 def precipitation(code):
     return "snow" if code in SNOW else "rain" if code in RAIN else None
+
+def condition(code):
+    return precipitation(code) or ("fog" if code in FOG else "cloud" if code==3 else "")
+
+def detail_mask(base):
+    """Only existing paper/foliage and deliberately small light cone."""
+    mask=Image.new("RGB",base.size)
+    src=base.load();dst=mask.load()
+    for y in range(268,298):
+        for x in range(407,463):
+            r,g,b=src[x,y][:3]
+            if r>148 and g>104 and r>g and g>b*1.12:dst[x,y]=(min(255,int((g-104)*5)),0,0)
+    for y in range(0,83):
+        for x in range(504,581):
+            r,g,b=src[x,y][:3]
+            if g>r*1.02 and g>b*1.35:dst[x,y]=(0,min(255,int((g-r)*7)),0)
+    for y in range(192,250):
+        for x in range(461,524):
+            r,g,b=dst[x,y]
+            strength=max(0.,1-((x-492)/32)**2-((y-228)/35)**2)
+            dst[x,y]=(r,g,round(strength*255))
+    return mask
 
 class Scene:
     """Immutable base plus deterministic effects, independent of Tk."""
@@ -139,6 +162,11 @@ class Scene:
         self.mask=self.sky_mask.copy()
         d=ImageDraw.Draw(self.mask)
         for pane in PANES:d.polygon([(250+x,y) for x,y in pane],fill=255)
+        # Conservative foreground protection for both authored avatars:
+        # the lower glass layer is not permitted to spill over hair or neck.
+        # The rest of the window remains animated.
+        d.polygon(((340,194),(358,188),(386,188),(402,202),(403,245),(392,262),(338,262),(333,235)),fill=0)
+        self.details=detail_mask(base)
 
     def frame(self,t,code=None):
         im=self.cloud_base.copy()
@@ -186,16 +214,17 @@ class Scene:
                 x=round(337+progress*166);y=round(34+progress*66)
                 for j in range(11):
                     d.rectangle((x-j*2,y-j,x-j*2+1,y-j+1),fill=(250,235,200,max(0,235-j*20)))
+        if condition(code) in ("fog","cloud"):
+            haze=Image.new("RGBA",im.size,(98,110,131,0) if self.phase=="밤" else (182,194,202,0))
+            haze.putalpha(self.mask.point(lambda p:round(p*(.23 if code in FOG else .11))))
+            im.alpha_composite(haze)
         alpha=ImageChops.multiply(fx.getchannel("A"),self.mask if weather else self.sky_mask)
         fx.putalpha(alpha)
         im.alpha_composite(fx)
 
-        # Read-only sprite, breathe by two pixels with paws anchored to floor.
+        # Preserve the original silhouette and anchored paws.
         if self.dog is not None:
-            breath=(1+math.sin(t*2.1))/2
-            shift=round(4*breath)
-            dog=self.dog.resize((self.dog.width,self.dog.height+shift),Image.Resampling.NEAREST)
-            im.alpha_composite(dog,(DOG_POSITION[0],DOG_POSITION[1]-shift))
+            im.alpha_composite(self.dog,DOG_POSITION)
 
         if self.has_gift:
             spark=Image.new("RGBA",im.size);d=ImageDraw.Draw(spark)
