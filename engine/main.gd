@@ -339,6 +339,36 @@ func _ready() -> void:
 		if not journal_view.visible or journal_view.section!="notes" or "검증메모" not in journal_view.loaded.detail.body:
 			get_tree().quit(94)
 			return
+		var favorite_key=journal_view.detail_key
+		journal_view.set_favorite()
+		await wait_journal()
+		if not journal_view.loaded.get("detail",{}).get("favorite",false):
+			get_tree().quit(96)
+			return
+		journal_view.switch_section("archive")
+		await wait_journal()
+		var av=journal_view.archive_view
+		if not av.visible or av.data.get("cells",[]).size()!=42 or av.data.get("heat",[]).size()!=84:
+			get_tree().quit(97)
+			return
+		av.toggle_favorites()
+		await wait_journal()
+		var favorite_index=-1
+		for i in range(av.data.get("rows",[]).size()):
+			if av.data.rows[i].key==favorite_key and av.data.rows[i].section=="notes":favorite_index=i
+		if favorite_index<0:
+			get_tree().quit(98)
+			return
+		av.open_row(favorite_index)
+		await wait_journal()
+		if journal_view.section!="notes" or journal_view.detail_key!=favorite_key:
+			get_tree().quit(99)
+			return
+		journal_view.set_favorite()
+		await wait_journal()
+		if journal_view.loaded.get("detail",{}).get("favorite",true):
+			get_tree().quit(100)
+			return
 		close_journal()
 		request_page("create:activity")
 		await wait_journal()
@@ -665,7 +695,7 @@ func build_ui() -> void:
 	var labels = [["오늘의 지식","journal:daily"],["백과사전","journal:library"],["생각 추가 +","create:notes"],["활동 추가 +","create:activity"],["별빛 마을","world_map"],["설정","settings"]]
 	for i in range(labels.size()):
 		action(self, Rect2(28+i*178,625,172,41), labels[i][0], labels[i][1], i == 0)
-	text_label(self, Rect2(28,681,938,23), "PROJECT : OMNI 9.2  ·  작은 방에서 시작하는 무한한 세계", 13, MUTED)
+	text_label(self, Rect2(28,681,938,23), "PROJECT : OMNI 9.4  ·  작은 방에서 시작하는 무한한 세계", 13, MUTED)
 	var license_button = Button.new()
 	license_button.text = "라이선스"
 	license_button.add_theme_font_override("font", native_font)
@@ -676,8 +706,8 @@ func build_ui() -> void:
 	quick_menu.mouse_filter = Control.MOUSE_FILTER_STOP
 	text_label(quick_menu,Rect2(14,8,136,31),"빠른 메뉴",18,GOLD,strong_font)
 	action(quick_menu,Rect2(158,9,66,30),"접기","quick_menu")
-	var items = [["모험 수첩","journal"],["오늘의 지식","journal:daily"],["백과사전","journal:library"],["소장품","journal:collection"],["별빛 우편함","journal:inbox"],["활동 기록","journal:activity"],["생각 기록","journal:notes"],["나의 인생","journal:profile"],["전체 기능","journal:features"],["별빛 마을","world_map"],["설정","settings"]]
-	for i in range(items.size()):action(quick_menu,Rect2(12,46+i*40,214,36),items[i][0],items[i][1])
+	var items = [["모험 수첩","journal"],["오늘의 지식","journal:daily"],["백과사전","journal:library"],["소장품","journal:collection"],["별빛 우편함","journal:inbox"],["활동 기록","journal:activity"],["생각 기록","journal:notes"],["나의 인생","journal:profile"],["인생 아카이브","journal:archive"],["전체 기능","journal:features"],["별빛 마을","world_map"],["설정","settings"]]
+	for i in range(items.size()):action(quick_menu,Rect2(12,46+i*37,214,33),items[i][0],items[i][1])
 	quick_menu.hide()
 
 # Atomic replacement on Windows can briefly make a file unavailable.

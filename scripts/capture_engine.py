@@ -81,6 +81,8 @@ def main():
             render(out/"godot-life-goal-form.png",0.5,("--journal","--journal-section","journey","--life-form-capture","--edit-life"))
             render(out/"godot-life-profile.png",0.5,("--journal","--journal-section","profile"))
             render(out/"godot-life-philosophy.png",0.5,("--journal","--journal-section","philosophy"))
+            s.db.execute("UPDATE notes SET created=?",(day+"T09:00:00",));s.db.commit()
+            render(out/"godot-archive.png",0.6,("--journal","--journal-section","archive"))
 
             life.put_activity(s,day,"운동","검증용 활동",600,450,"",day)
             total=character.calculate(s,day).total

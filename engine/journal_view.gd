@@ -4,11 +4,11 @@ const GOLD = Color("#e2bd7c")
 const INK = Color("#f3e8d6")
 const MUTED = Color("#aab9c9")
 const EDGE = Color("#39495b")
-const SECTIONS = ["daily","library","collection","growth_mission","honor","activity","notes","features","inbox","growth_idea","review","character","profile","skills","timeline","philosophy","journey","map","connections","connection_graph","festivals","daily_event","event_journal","discoveries","adventure","footprints","life_report","life_museum","proof","companion","milestones"]
-const GROUPS = [["daily","inbox","growth_mission","growth_idea"],["library","collection","review","map","connections","connection_graph"],["profile","activity","character","skills","milestones"],["notes","honor","timeline","philosophy","journey"],["adventure","discoveries","daily_event","festivals","companion"],["footprints","life_report","event_journal","life_museum","proof"],["features"]]
+const SECTIONS = ["daily","library","collection","growth_mission","honor","activity","notes","features","inbox","growth_idea","review","character","profile","skills","timeline","philosophy","journey","map","connections","connection_graph","festivals","daily_event","event_journal","discoveries","adventure","footprints","life_report","life_museum","proof","companion","milestones","archive"]
+const GROUPS = [["daily","inbox","growth_mission","growth_idea"],["library","collection","review","map","connections","connection_graph"],["profile","activity","character","skills","milestones"],["archive","notes","honor","timeline","philosophy","journey"],["adventure","discoveries","daily_event","festivals","companion"],["footprints","life_report","event_journal","life_museum","proof"],["features"]]
 const GROUP_LABELS = ["오늘의 모험","탐구와 수집","나의 인생","인생 기록","별빛 마을","전시와 결산","전체 기능"]
-const LABELS = ["오늘의 지식","백과사전","소장품","현실 미션","명예의 전당","활동 기록","생각 기록","기능 지도","별빛 우편함","발전 아이디어","망각 우체통","능력치","인물도감","스킬트리","인생 연대기","나의 철학","미지의 여정","지식 우주","연결 실험실","연결망","계절 축제","오늘의 사건","사건 수집록","발견 도감","모험 일지","인생 발자취","인생 결산","인생 박물관","나를 증명하기","동행","성장 배지"]
-const EMPTY = ["오늘의 지식을 준비해 보세요.","아직 학습한 지식이 없어요.","별빛 우편함에서 선물을 받아 보세요.","오늘의 성장 추천을 확인해 보세요.","현실에서 이룬 성취를 남겨 보세요.","오늘의 노력을 기록해 보세요.","오늘의 생각을 남겨 보세요.","기능을 찾아보세요.","받지 않은 선물이 없어요.","오늘의 발전 아이디어를 확인해 보세요.","아직 도착한 복습 편지가 없어요.","아직 능력치를 불러오지 못했어요.","나를 소개해 보세요.","활동과 연결할 스킬을 만들어 보세요.","인생의 순간을 남겨 보세요.","나만의 철학을 남겨 보세요.","새 목표를 세워 보세요.","행성을 발견해 보세요.","서로 다른 지식을 연결해 보세요.","새 연결을 만들어 보세요.","축제를 확인하세요.","오늘의 사건을 확인하세요.","아직 획득한 기념품이 없어요.","마을을 탐험해 보세요.","오늘의 여정을 시작하세요.","발자취를 남겨 보세요.","아직 결산이 없어요.","선택할 기록이 없어요.","선택할 기록이 없어요.","동행과 교감하세요.","배지를 확인하세요."]
+const LABELS = ["오늘의 지식","백과사전","소장품","현실 미션","명예의 전당","활동 기록","생각 기록","기능 지도","별빛 우편함","발전 아이디어","망각 우체통","능력치","인물도감","스킬트리","인생 연대기","나의 철학","미지의 여정","지식 우주","연결 실험실","연결망","계절 축제","오늘의 사건","사건 수집록","발견 도감","모험 일지","인생 발자취","인생 결산","인생 박물관","나를 증명하기","동행","성장 배지","인생 아카이브"]
+const EMPTY = ["오늘의 지식을 준비해 보세요.","아직 학습한 지식이 없어요.","별빛 우편함에서 선물을 받아 보세요.","오늘의 성장 추천을 확인해 보세요.","현실에서 이룬 성취를 남겨 보세요.","오늘의 노력을 기록해 보세요.","오늘의 생각을 남겨 보세요.","기능을 찾아보세요.","받지 않은 선물이 없어요.","오늘의 발전 아이디어를 확인해 보세요.","아직 도착한 복습 편지가 없어요.","아직 능력치를 불러오지 못했어요.","나를 소개해 보세요.","활동과 연결할 스킬을 만들어 보세요.","인생의 순간을 남겨 보세요.","나만의 철학을 남겨 보세요.","새 목표를 세워 보세요.","행성을 발견해 보세요.","서로 다른 지식을 연결해 보세요.","새 연결을 만들어 보세요.","축제를 확인하세요.","오늘의 사건을 확인하세요.","아직 획득한 기념품이 없어요.","마을을 탐험해 보세요.","오늘의 여정을 시작하세요.","발자취를 남겨 보세요.","아직 결산이 없어요.","선택할 기록이 없어요.","선택할 기록이 없어요.","동행과 교감하세요.","배지를 확인하세요.","나의 기록을 돌아보세요."]
 var host
 var folder: String
 var section = "daily"
@@ -53,6 +53,8 @@ var life_form
 var sky_view
 var museum_view
 var museum_selected: Dictionary = {}
+var archive_view
+var favorite_button: Button
 var ability_bars: Array[ProgressBar] = []
 
 func initialize(parent_host, path: String) -> void:
@@ -123,7 +125,9 @@ func initialize(parent_host, path: String) -> void:
 	page_label = host.text_label(self,Rect2(155,612,406,38),"",15,MUTED)
 	page_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var pane = host.block(self,Rect2(704,148,388,502))
-	detail_meta = host.text_label(pane,Rect2(18,15,352,24),"",14,GOLD,host.strong_font)
+	detail_meta = host.text_label(pane,Rect2(18,15,290,24),"",14,GOLD,host.strong_font)
+	favorite_button = button(pane,Rect2(316,9,54,34),"☆",set_favorite)
+	favorite_button.hide()
 	detail_title = host.text_label(pane,Rect2(18,48,352,83),"",23,INK,host.heading_font)
 	detail_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	detail_title.max_lines_visible = 3
@@ -140,6 +144,9 @@ func initialize(parent_host, path: String) -> void:
 	open_button = button(pane,Rect2(18,410,352,33),"상세 / 수정 · 삭제",func():open_record(detail_key))
 	manage_button = button(pane,Rect2(18,452,352,33),"전체 메뉴 / 새 기록",manage)
 	feedback = host.text_label(self,Rect2(28,672,1064,30),"",15,GOLD,host.strong_font)
+	archive_view = preload("res://archive_view.gd").new()
+	host.place(archive_view,self,Rect2(28,184,1064,476))
+	archive_view.initialize(self)
 	reader = preload("res://record_view.gd").new()
 	add_child(reader)
 	reader.set_size(Vector2(1120,720))
@@ -185,6 +192,7 @@ func enter(target: String, key: String = "", create: bool = false) -> void:
 	feedback.text = ""
 	show()
 	set_process(true)
+	archive_view.reset()
 	section = target if target in SECTIONS else "daily"
 	quick_create = create
 	expected_search_key = key
@@ -194,6 +202,7 @@ func enter(target: String, key: String = "", create: bool = false) -> void:
 	query(key)
 
 func leave() -> void:
+	archive_view.reset()
 	museum_view.close()
 	sky_view.close()
 	museum_selected.clear()
@@ -215,7 +224,9 @@ func switch_section(target: String) -> void:
 	if waiting or action_waiting:
 		return
 	feedback.text = ""
-	if section!=target:museum_selected.clear()
+	if section!=target:
+		museum_selected.clear()
+		archive_view.reset()
 	section = target
 	sort_choice.select(0)
 	search.clear()
@@ -230,6 +241,8 @@ func do_search() -> void:
 func query(key: String) -> void:
 	serial += 1
 	waiting = true
+	favorite_button.hide()
+	if section!="archive":archive_view.hide()
 	wait_time = 0.0
 	detail_key = ""
 	count.text = "불러오는 중"
@@ -256,7 +269,11 @@ func query(key: String) -> void:
 	detail_title.text = "기록을 불러오는 중…"
 	detail_meta.text = LABELS[SECTIONS.find(section)]
 	body.clear()
-	if not host.write_message("journal_query",{"protocol":1,"nonce":host.state.get("nonce",""),"section":section,"search":search.text,"page":page,"selected":key,"serial":serial,"sort":SORTS[sort_choice.selected]}):
+	if section=="archive":
+		key=archive_view.selected if key.is_empty() else key
+		page=archive_view.row_page
+	var term = ("favorites" if archive_view.favorites else "") if section=="archive" else search.text
+	if not host.write_message("journal_query",{"protocol":1,"nonce":host.state.get("nonce",""),"section":section,"search":term,"page":page,"selected":key,"serial":serial,"sort":SORTS[sort_choice.selected]}):
 		waiting = false
 		sort_choice.disabled = false
 		detail_title.text = "연결 오류 · 다시 검색해 주세요."
@@ -338,6 +355,13 @@ func _process(delta: float) -> void:
 		do_search()
 
 func render() -> void:
+	if section=="archive":
+		archive_view.render(loaded.archive)
+		return
+	favorite_button.visible=loaded.get("detail",{}).has("favorite")
+	favorite_button.disabled=false
+	favorite_button.text="★" if loaded.get("detail",{}).get("favorite",false) else "☆"
+	favorite_button.tooltip_text="즐겨찾기 해제" if favorite_button.text=="★" else "즐겨찾기 추가"
 	page = int(loaded.page)
 	pages = int(loaded.pages)
 	count.text = "%d개" % int(loaded.total)
@@ -612,3 +636,22 @@ func send_world() -> void:
 		action_elapsed = 0.0
 		action_button.disabled = true
 		feedback.text = "기록 저장 중…"
+
+func set_favorite() -> void:
+	if waiting or action_waiting or not loaded.get("detail",{}).has("favorite"):return
+	action_serial+=1
+	if host.write_message("journal_action",{"protocol":1,"nonce":host.state.get("nonce",""),"day":loaded.get("day",""),"section":section,"key":detail_key,"action":"favorite_set","expected":0 if loaded.detail.favorite else 1,"serial":action_serial}):
+		action_waiting=true
+		action_elapsed=0.0
+		favorite_button.disabled=true
+		feedback.text="즐겨찾기 저장 중…"
+
+func open_archive_record(target:String,key:String) -> void:
+	if waiting or action_waiting or target not in SECTIONS:return
+	archive_view.reset()
+	section=target
+	search.clear()
+	sort_choice.select(0)
+	page=0
+	expected_search_key=key
+	query(key)

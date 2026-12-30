@@ -2,13 +2,15 @@
 import json
 import hashlib
 from PIL import Image, ImageDraw, ImageOps
-from . import knowledge_art, collectible_art, life, life_expansion, adventure, character, engine_activity, engine_life, engine_extra
+from . import knowledge_art, collectible_art, life, life_expansion, adventure, character, engine_activity, engine_life, engine_extra, archive
 
 SIZE=6
 SECTIONS={"inbox":"gift","daily":"learn","library":"library","review":"review","collection":"collection","growth":"growth","growth_mission":"growth:mission","growth_idea":"growth:idea","honor":"honor","activity":"activity","character":"character","notes":"notes","features":"feature_atlas","timeline":"timeline","philosophy":"philosophy","journey":"journey","skills":"skills","profile":"profile"}
 SECTIONS.update({k:k for k in engine_extra.SECTIONS})
 SECTIONS["milestones"]="honor"
+SECTIONS["archive"]="footprints"
 FEATURES=(
+ ("archive","인생 아카이브","인생","달력과 기록 히트맵, 즐겨찾기"),
  ("profile","나의 인물도감","인생","닉네임, 생일, 나를 표현하는 프로필"),("character","능력치","성장","나의 능력과 탐험 등급"),("skills","인생 스킬트리","성장","실제 활동으로 키워가는 능력"),
  ("journey","미지의 여정","성장","목표와 장기 계획"),("map","지식 우주","탐구","발견한 지식의 별자리"),("review","망각 우체통","탐구","이전에 배운 지식 복습"),
  ("gift","별빛 우편함","수집","오늘의 선물 수령"),("connections","지식 연결 실험실","탐구","서로 다른 지식 연결"),("timeline","인생 연대기","인생","삶의 중요한 순간"),
@@ -107,6 +109,11 @@ def serve_query(folder,store,day,nonce):
     q=read(folder/"journal_query.json",nonce,("section","search","page","selected","serial"),optional=("sort",))
     if not q:return False
     if not isinstance(q["search"],str) or len(q["search"])>100 or not isinstance(q["selected"],str) or len(q["selected"])>80 or type(q["page"]) is not int or not 0<=q["page"]<=100000 or type(q["serial"]) is not int or not 1<=q["serial"]<=100000000:return False
+    if q["section"]=="archive":
+        if q["search"] not in ("","favorites"):return False
+        projection=archive.projection(store,day,q["selected"],q["search"]=="favorites",q["page"])
+        atomic_json(folder/"journal_result.json",dict(protocol=1,nonce=nonce,serial=q["serial"],section="archive",day=day,archive=projection))
+        return True
     rows=records(store,day,q["section"])
     term=q["search"].strip().casefold()
     all_rows=rows
@@ -138,6 +145,8 @@ def serve_query(folder,store,day,nonce):
         detail.update(action_for(q["section"],selected))
         if "answer" in selected:detail["answer"]=selected["answer"][:20000]
         if "activity" in selected:detail["activity"]=selected["activity"]
+        if q["section"] in archive.KINDS and archive.present(store,q["section"],selected["key"]):
+            detail["favorite"]=[q["section"],selected["key"]] in archive.load(store)
         edit=editable(store,q["section"],selected["key"])
         if edit:detail["edit"]=edit
         for k in ("world_action","world_label","jump"):
@@ -203,7 +212,12 @@ def consume_action(folder,store,day,nonce):
     if not isinstance(q["key"],str) or not q["key"] or len(q["key"])>80 or not isinstance(q["action"],str) or type(q["expected"]) is not int:return None
     ok=False;message="기록이 변경되었거나 이미 완료됐어요. 다시 확인해 주세요."
     before=store.stats();receipt=None
-    if q["day"]==day and q["section"]=="daily" and q["action"]=="learn" and q["expected"]==0:
+    if q["day"]==day and q["section"] in archive.KINDS and q["action"]=="favorite_set" and q["expected"] in (0,1):
+        try:
+            ok=archive.set_favorite(store,q["section"],q["key"],bool(q["expected"]))
+            if ok:message="즐겨찾기 추가" if q["expected"] else "즐겨찾기 해제"
+        except ValueError as e:message=str(e)
+    elif q["day"]==day and q["section"]=="daily" and q["action"]=="learn" and q["expected"]==0:
         rows=store.rows("SELECT id,title,category,subcategory FROM knowledge WHERE CAST(id AS TEXT)=? AND day=? AND deleted=0 AND learned=0",(q["key"],day))
         if rows:
             store.learn(rows[0]["id"],day);ok=True;message="지식 발견 완료";receipt={"kind":"knowledge","title":rows[0]["title"],"category":rows[0]["category"],"art":("knowledge",rows[0]["title"],rows[0]["category"],rows[0]["subcategory"])}
@@ -224,6 +238,7 @@ def consume_action(folder,store,day,nonce):
             if ok:message="아이디어 채택 완료" if kind=="idea" and q["expected"]==0 else "성장 퀘스트 완료"
     delta,level_up=rpg_ui.reward_delta(before,store.stats())
     result=dict(protocol=1,nonce=nonce,serial=q["serial"],ok=ok,message=message[:200],xp=delta,level_up=level_up)
+    if q["action"]=="favorite_set":result["managed"]=True
     if receipt:
         # Reveal only the already committed item. Use a serial-specific immutable image.
         try:

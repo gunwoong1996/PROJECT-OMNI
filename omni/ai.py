@@ -19,11 +19,15 @@ def item_schema(gift=False):
 def growth_schema():
     return object_schema({key:{"type":"string"} for key in ("title","body","action")})
 
-def prepare(count, want_gift, history, day, growth=(), growth_history=None):
+def prepare(count, want_gift, history, day, growth=(), growth_history=None, coverage=None):
     if count not in (0,1,3) or not (count or want_gift or growth) or not set(growth)<=set(GROWTH_KINDS):
         raise ValueError("잘못된 생성 요청입니다.")
-    categories = random.sample(CATEGORIES,count)
-    gift_category = random.choice(GIFT_CATEGORIES)
+    if coverage is None:
+        categories = random.sample(CATEGORIES,count)
+        gift_category = random.choice(GIFT_CATEGORIES)
+    else:
+        from . import curation
+        categories,gift_category=curation.schedule(count,history,coverage)
     fields = {}
     if count:
         fields["knowledge"] = {"type":"array","items":item_schema()}
@@ -39,6 +43,8 @@ def prepare(count, want_gift, history, day, growth=(), growth_history=None):
 지식 subcategory는 중분류 > 소분류 형식으로 지정하세요. 중분류 후보: {json.dumps(GROUPS,ensure_ascii=False)}. 소분류는 구체적인 학문/주제명을 적으세요.
 지식 본문은 짧게 읽기 쉽게 구성하세요. [핵심 요약], [왜 그럴까?], [원리와 배경], [실생활 비유], [기억할 한 가지] 등의 소제목을 각각 별도 줄에 두고 1~3문장씩 설명하세요. 불필요하게 같은 설명을 반복하지 마세요.
 모든 문자열은 한국어 중심이며 본문은 일반 텍스트로 제공하세요."""
+    if coverage is not None:
+        prompt+="\n이번 탐험의 세부 학문(중분류를 지키되 구체적인 새로운 주제를 선택): "+json.dumps(categories.middle,ensure_ascii=False)+"\n탐색 출발점(같은 지식 반복 금지): "+json.dumps(categories.topics,ensure_ascii=False)+"\n소장품 탐색 출발점: "+categories.gift_topic+" — 특정 실제 제품명, 제작사·시기(확실할 때만), 역사와 특징을 제시하세요. 추측한 모델명이나 희소성은 금지합니다."
     if growth:
         prompt+="\n\n추가 성장 추천은 다음 요청된 종류만 만들고 title, body, action을 각각 짧고 구체적인 한국어로 작성하세요: "+json.dumps(growth)
         if "mission" in growth:
@@ -66,6 +72,11 @@ def validate_response(result,count,want_gift,categories,gift_category,growth=())
     for x in items: validate(x,item_schema())
     if count and sorted(x["category"] for x in items)!=sorted(categories):
         raise ValueError("지식 분야가 중복되거나 요청과 다릅니다. 다시 시도하세요.")
+    if hasattr(categories,"middle"):
+        for x in items:
+            mid=categories.middle[x["category"]]
+            parts=x["subcategory"].split(">",1)
+            if len(parts)!=2 or parts[0].strip()!=mid or not parts[1].strip():raise ValueError("요청한 세부 학문 및 소분류 형식과 다릅니다.")
     if gift:
         validate(gift,item_schema(True))
         if gift["category"]!=gift_category:

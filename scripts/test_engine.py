@@ -212,6 +212,7 @@ def smoke(args,require_fonts=False):
             try:
                 while child.poll() is None and time.monotonic()<deadline:
                     engine_life.consume(p.folder,s,day,p.nonce)
+                    engine_journal.consume_action(p.folder,s,day,p.nonce)
                     engine_journal.serve_query(p.folder,s,day,p.nonce)
                     engine_search.serve(p.folder,s,day,p.nonce)
                     time.sleep(.03)
@@ -220,7 +221,7 @@ def smoke(args,require_fonts=False):
             finally:
                 if child.poll() is None:child.kill();child.wait()
             assert len(engine_search.search(s,day,"고유 검증메모")[0])==1
-            print("Native quick navigation, direct notes/activity forms and local exact-record search: PASS")
+            print("Native quick navigation, direct notes/activity forms, search, archive and favorites: PASS")
 
 
 
