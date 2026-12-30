@@ -353,6 +353,9 @@ func select_card(i: int) -> void:
 func open_record(key: String) -> void:
 	if waiting or action_waiting:
 		return
+	if section=="features" and key in ["decor","wardrobe","room_gallery"]:
+		host.show_studio(key)
+		return
 	if section=="features" and key=="character":
 		switch_section("character")
 		return

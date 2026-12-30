@@ -9,11 +9,11 @@ import sys
 import tempfile
 import time
 from PIL import Image
-from . import art, character, decor, footprints, room_growth, rpg_ui, room_animation, festivals, engine_village, adventure, daily_event, engine_journal, engine_activity
+from . import art, character, decor, footprints, room_growth, rpg_ui, room_animation, festivals, engine_village, adventure, daily_event, engine_journal, engine_activity, engine_studio
 
 ROOT=Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent.parent))
 PROTOCOL=1
-PAGES=frozenset(("exit","settings","home","learn","library","map","gift","collection","notes","character","activity","growth","growth:mission","growth:idea","world_map","adventure","life_report","life_museum","companion","profile","world_library","world_training","world_observatory","world_museum","world_archive","daily_event","festivals","discoveries",*engine_village.GUIDES))
+PAGES=frozenset(("exit","settings","home","learn","library","map","gift","collection","notes","character","activity","growth","growth:mission","growth:idea","world_map","adventure","life_report","life_museum","companion","profile","world_library","world_training","world_observatory","world_museum","world_archive","decor","wardrobe","room_gallery","daily_event","festivals","discoveries",*engine_village.GUIDES))
 MAX_REQUEST=1024
 
 def command():
@@ -158,9 +158,12 @@ class Preview:
         if edited:self.last_action=edited
         activity=engine_activity.consume(self.folder,self.store,day,self.nonce)
         if activity:self.last_action=activity
+        studio=engine_studio.consume(self.folder,self.store,day,self.nonce)
+        if studio:self.last_action=studio
         if self.last_action and self.last_action["ok"]:
             self.refresh(day,phase,season,force=True,weather_code=weather_code)
         engine_journal.serve_query(self.folder,self.store,day,self.nonce)
+        engine_studio.serve(self.folder,self.store,day,self.nonce,phase,season)
         opened=engine_journal.read_open(self.folder,self.store,day,self.nonce)
         if opened:
             page,self.selected_record=opened

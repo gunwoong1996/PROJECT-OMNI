@@ -49,6 +49,8 @@ var connection_label: Label
 var pending = false
 var village_view
 var journal_view
+var studio_view
+var studio_origin = "room"
 var journal_origin = "room"
 var room_nodes: Array[Node] = []
 
@@ -86,13 +88,17 @@ func _ready() -> void:
 	add_child(journal_view)
 	journal_view.set_size(Vector2(1120,720))
 	journal_view.initialize(self,folder)
+	studio_view = preload("res://studio_view.gd").new()
+	add_child(studio_view)
+	studio_view.set_size(Vector2(1120,720))
+	studio_view.initialize(self,folder)
 	if not read_state():
 		connection_label.text = "OMNI 기본 앱에서 실행해 주세요."
 		if smoke:
 			get_tree().quit(2)
 		return
 	write_message("ready",{"protocol":PROTOCOL,"nonce":state.get("nonce","")})
-	if not smoke and not args.has("--village-smoke") and not args.has("--journal-smoke") and not args.has("--action-smoke") and not args.has("--collection-smoke") and not args.has("--activity-smoke") and capture_path.is_empty():
+	if not smoke and not args.has("--village-smoke") and not args.has("--journal-smoke") and not args.has("--action-smoke") and not args.has("--collection-smoke") and not args.has("--activity-smoke") and not args.has("--studio-smoke") and capture_path.is_empty():
 		get_tree().auto_accept_quit = false
 	if args.has("--action-smoke"):
 		show_journal("daily")
@@ -230,6 +236,70 @@ func _ready() -> void:
 			await get_tree().create_timer(0.05).timeout
 		get_tree().quit(0 if view.mode=="receipt" and journal_view.loaded.total==0 and view.receipt_rows[0].text.contains("-2P") else 35)
 		return
+	if args.has("--studio-smoke"):
+		show_studio("decor")
+		await wait_studio()
+		var view = studio_view
+		if view.loaded.get("items",[]).size()!=6:
+			get_tree().quit(40)
+			return
+		view.select_item(5)
+		if not view.primary.disabled:
+			get_tree().quit(41)
+			return
+		view.select_item(1)
+		view.apply_item()
+		await wait_studio()
+		if not view.loaded.items[1].active:
+			get_tree().quit(42)
+			return
+		view.shelf.select(3)
+		view.align.select(2)
+		view.move_selected()
+		await wait_studio()
+		if view.loaded.positions.get("plant",[]) != [213.0,284.0]:
+			get_tree().quit(43)
+			return
+		view.switch_tab("wardrobe")
+		await wait_studio()
+		view.select_item(2)
+		view.apply_item()
+		await wait_studio()
+		if not view.loaded.items[2].active:
+			get_tree().quit(44)
+			return
+		view.switch_tab("room_gallery")
+		await wait_studio()
+		if int(view.loaded.capacity)<2 or view.honor.item_count==0:
+			get_tree().quit(45)
+			return
+		view.honor.select(0)
+		view.update_gallery_buttons()
+		view.apply_exhibit()
+		await wait_studio()
+		if view.loaded.slots[0].id=="":
+			get_tree().quit(46)
+			return
+		view.send("clear","",0,0,0,"")
+		await wait_studio()
+		if view.loaded.slots[0].id!="":
+			get_tree().quit(47)
+			return
+		view.honor.select(0)
+		view.update_gallery_buttons()
+		view.apply_exhibit()
+		await wait_studio()
+		close_studio()
+		await get_tree().create_timer(0.65).timeout
+		get_tree().quit(0 if not view.visible and room.visible and last_revision>1 else 48)
+		return
+	if args.has("--studio"):
+		var studio_index = args.find("--studio-tab")
+		show_studio(args[studio_index+1] if studio_index>=0 and studio_index+1<args.size() else "decor")
+		await wait_studio()
+		if studio_view.loaded.is_empty():
+			get_tree().quit(49)
+			return
 	if args.has("--journal") or args.has("--journal-smoke"):
 		var section_idx = args.find("--journal-section")
 		var starting_section = args[section_idx+1] if section_idx>=0 and section_idx+1<args.size() else "daily"
@@ -405,7 +475,8 @@ func build_ui() -> void:
 	text_label(self, Rect2(28,15,540,27), "✦  PROJECT : OMNI", 18, GOLD, strong_font)
 	title_label = text_label(self, Rect2(28,44,520,45), "나의 작은 서재", 32, INK, heading_font)
 	action(self, Rect2(365,48,174,34), "모험 수첩", "journal")
-	world_label = text_label(self, Rect2(565,48,527,32), "새로운 엔진 연결 중…", 17, MUTED)
+	action(self, Rect2(550,48,174,34), "서재 꾸미기", "studio:decor")
+	world_label = text_label(self, Rect2(738,48,354,32), "새로운 엔진 연결 중…", 17, MUTED)
 	world_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	context_label = text_label(self, Rect2(560,15,532,25), "서재에서 발견할 곳을 선택하세요", 15, GOLD)
 	context_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -469,7 +540,7 @@ func build_ui() -> void:
 	var labels = [["오늘의 모험","journal:daily"],["별빛 마을","world_map"],["나의 인생","journal:activity"],["전체 기능","journal:features"],["설정","settings"]]
 	for i in range(labels.size()):
 		action(self, Rect2(28+i*214,620,206,46), labels[i][0], labels[i][1], i == 0)
-	text_label(self, Rect2(28,681,938,23), "PROJECT : OMNI 8.7  ·  작은 방에서 시작하는 무한한 세계", 13, MUTED)
+	text_label(self, Rect2(28,681,938,23), "PROJECT : OMNI 8.8  ·  작은 방에서 시작하는 무한한 세계", 13, MUTED)
 	var license_button = Button.new()
 	license_button.text = "라이선스"
 	license_button.add_theme_font_override("font", native_font)
@@ -578,8 +649,40 @@ func close_journal() -> void:
 	else:
 		show_room()
 
+func wait_studio() -> void:
+	for i in range(200):
+		if not studio_view.waiting and not studio_view.action_waiting:return
+		await get_tree().create_timer(0.05).timeout
+
+func show_studio(target: String) -> void:
+	if pending or state.is_empty():return
+	studio_origin = "journal" if journal_view.visible else ("village" if village_view.visible else "room")
+	if journal_view.visible:journal_view.hide()
+	village_view.leave()
+	for node in room_nodes:node.hide()
+	studio_view.enter(target)
+
+func close_studio() -> void:
+	if studio_view.action_waiting or pending:return
+	studio_view.leave()
+	if studio_origin=="journal":journal_view.show()
+	elif studio_origin=="village":show_village()
+	else:show_room()
+
+func studio_to_journal(target: String) -> void:
+	if studio_view.waiting or studio_view.action_waiting:return
+	studio_view.leave()
+	if studio_origin=="journal":
+		journal_view.show()
+		journal_view.switch_section(target)
+	else:
+		show_journal(target)
+		journal_origin = studio_origin
+
 func request_page(page: String) -> void:
-	if page == "journal" or page.begins_with("journal:"):
+	if page.begins_with("studio:"):
+		show_studio(page.get_slice(":",1))
+	elif page == "journal" or page.begins_with("journal:"):
 		show_journal(page.get_slice(":",1) if ":" in page else "daily")
 	elif page == "world_map":
 		show_village()
@@ -587,7 +690,7 @@ func request_page(page: String) -> void:
 		send_page(page)
 
 func write_message(name: String, req: Dictionary) -> bool:
-	if name not in ["request","discovery","journal_query","journal_open","journal_action","journal_edit","journal_activity","ready"] or state.is_empty() or pending or folder.is_empty():
+	if name not in ["request","discovery","journal_query","journal_open","journal_action","journal_edit","journal_activity","studio_query","studio_action","ready"] or state.is_empty() or pending or folder.is_empty():
 		return false
 	var tmp = folder.path_join(name+".tmp")
 	var file = FileAccess.open(tmp, FileAccess.WRITE)
@@ -618,7 +721,7 @@ func _process(delta: float) -> void:
 			get_tree().quit()
 			return
 		read_state()
-	var moving = bool(state.get("animation",false)) and not pending and not village_view.visible and not journal_view.visible
+	var moving = bool(state.get("animation",false)) and not pending and not village_view.visible and not journal_view.visible and not studio_view.visible
 	room_material.set_shader_parameter("animated",moving)
 	if moving:
 		pulse_time += delta
@@ -633,7 +736,9 @@ func _process(delta: float) -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
-		if journal_view.visible:
+		if studio_view.visible:
+			close_studio()
+		elif journal_view.visible:
 			if journal_view.activity_view.visible:
 				journal_view.activity_view.close()
 			elif journal_view.reader.visible:
@@ -647,7 +752,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and not pending:
-		if journal_view != null and journal_view.action_waiting:
+		if (journal_view != null and journal_view.action_waiting) or (studio_view != null and studio_view.action_waiting):
 			return
 		if state.is_empty():
 			get_tree().quit()

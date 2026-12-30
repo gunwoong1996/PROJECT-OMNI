@@ -6,7 +6,7 @@ import sys
 import tempfile
 import time
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from omni import core,engine_bridge,festivals,engine_journal,engine_activity,life
+from omni import core,engine_bridge,festivals,engine_journal,engine_activity,life,engine_studio,decor,room_growth,character,life_expansion
 
 def main():
     out=Path("ui-preview").resolve();out.mkdir(exist_ok=True)
@@ -33,8 +33,8 @@ def main():
                     log.unlink(missing_ok=True);target.unlink(missing_ok=True)
                     cmd=[str(binary),*driver,"--audio-driver","Dummy","--log-file",str(log),"--","--bridge-dir",str(bridge.folder),"--capture",str(target),"--capture-delay",str(delay),*extra]
                     try:
-                        if "--journal" in extra:
-                            for name in ("journal_query.json","journal_result.json","journal_action.json","journal_action_result.json"):(bridge.folder/name).unlink(missing_ok=True)
+                        if "--journal" in extra or "--studio" in extra:
+                            for name in ("journal_query.json","journal_result.json","journal_action.json","journal_action_result.json","studio_query.json","studio_result.json"):(bridge.folder/name).unlink(missing_ok=True)
                             r=subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
                             try:
                                 deadline=time.monotonic()+35
@@ -42,6 +42,7 @@ def main():
                                     engine_activity.consume(bridge.folder,s,day,bridge.nonce)
                                     engine_journal.consume_action(bridge.folder,s,day,bridge.nonce)
                                     engine_journal.serve_query(bridge.folder,s,day,bridge.nonce)
+                                    engine_studio.serve(bridge.folder,s,day,bridge.nonce,"밤","겨울")
                                     time.sleep(.03)
                                 r.communicate(timeout=2)
                             finally:
@@ -65,6 +66,15 @@ def main():
             render(out/"godot-activity-receipt.png",0.5,("--journal","--journal-section","activity","--activity-receipt-capture"))
             render(out/"godot-abilities.png",0.5,("--journal","--journal-section","character"))
             render(out/"godot-life-journal.png",2.0,("--journal","--journal-section","activity"))
+            life.put_activity(s,day,"운동","검증용 활동",600,450,"",day)
+            total=character.calculate(s,day).total
+            decor.toggle(s,"books",total);decor.toggle(s,"plant",total)
+            achievement=life_expansion.put_honor(s,day,"나의 첫 마라톤 완주","운동","","",day)
+            room_growth.set_exhibit(s,0,achievement["id"],total)
+            bridge.refresh(day,"밤","겨울",force=True)
+            render(out/"godot-studio-decor.png",0.5,("--studio","--studio-tab","decor"))
+            render(out/"godot-studio-wardrobe.png",0.5,("--studio","--studio-tab","wardrobe"))
+            render(out/"godot-studio-gallery.png",0.5,("--studio","--studio-tab","room_gallery"))
             target=out/"godot-room.png"
             render(target)
             motion=out/"godot-room-motion.png";render(motion,1.6)

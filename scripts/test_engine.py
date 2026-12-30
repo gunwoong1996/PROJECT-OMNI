@@ -7,7 +7,7 @@ import tempfile
 import time
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from omni import core,engine_bridge,cloud_state,engine_village,discoveries,engine_journal,engine_activity,life,character
+from omni import core,engine_bridge,cloud_state,engine_village,discoveries,engine_journal,engine_activity,life,character,engine_studio,decor,room_growth,life_expansion,companion
 
 def smoke(args,require_fonts=False):
     with tempfile.TemporaryDirectory() as td:
@@ -121,6 +121,34 @@ def smoke(args,require_fonts=False):
                 if child.poll() is None:child.kill();child.wait()
             assert life.load(s)["activities"]==[] and s.stats()==before and character.calculate(s,day)==old_character
             print("Native activity create, ability progress, edit, delete and EXP preservation: PASS")
+            # Synthetic progress unlocks several existing rewards, not a new ledger.
+            life.put_activity(s,day,"운동","검증용 활동",600,450,"",day)
+            decor.set_gender(s,"female");companion.rename(s,"검증용 동행")
+            decor.toggle(s,"books",character.calculate(s,day).total)
+            honor=life_expansion.put_honor(s,day,"검증용 업적","기타","","",day)
+            before=s.stats();old=character.calculate(s,day);p.refresh(day,"밤","겨울",force=True)
+            for name in ("studio_query.json","studio_result.json","studio_action.json","studio_action_result.json","studio_serial.json"):
+                (p.folder/name).unlink(missing_ok=True)
+            child=subprocess.Popen([*args,"--headless","--","--bridge-dir",str(p.folder),"--studio-smoke",*(["--require-fonts"] if require_fonts else [])],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace")
+            deadline=time.monotonic()+45
+            try:
+                while child.poll() is None and time.monotonic()<deadline:
+                    result=engine_studio.consume(p.folder,s,day,p.nonce)
+                    if result and result["ok"]:p.refresh(day,"밤","겨울",force=True)
+                    engine_studio.serve(p.folder,s,day,p.nonce,"밤","겨울")
+                    time.sleep(.03)
+                output=child.communicate(timeout=2)[0];print(output)
+                assert child.returncode==0 and "SCRIPT ERROR" not in output and "ERROR:" not in output,f"Native studio failed: {child.returncode}"
+            finally:
+                if child.poll() is None:child.kill();child.wait()
+            appearance=decor.load(s)
+            assert set(decor.equipped(appearance,old.total))=={"books","plant"}
+            assert room_growth.plan(appearance,old.total)["plant"]==(213,284)
+            assert room_growth.outfit(appearance,old.total)=="indigo"
+            assert room_growth.exhibits(s,old.total)[0][2]==honor["id"]
+            assert appearance["gender"]=="female" and companion.load(s)["name"]=="검증용 동행"
+            assert s.stats()==before and character.calculate(s,day)==old
+            print("Native studio unlock, equip, move, wardrobe, exhibit, live room and data preservation: PASS")
         finally:p.close();s.close()
 if __name__=="__main__":
     require_fonts="--require-fonts" in sys.argv
