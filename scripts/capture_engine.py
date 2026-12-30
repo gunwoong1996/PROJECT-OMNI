@@ -6,7 +6,7 @@ import sys
 import tempfile
 import time
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from omni import core,engine_bridge,festivals,engine_journal,engine_activity,life,engine_studio,decor,room_growth,character,life_expansion
+from omni import core,engine_bridge,festivals,engine_journal,engine_activity,life,engine_studio,decor,room_growth,character,life_expansion,engine_life,life_story
 
 def main():
     out=Path("ui-preview").resolve();out.mkdir(exist_ok=True)
@@ -40,6 +40,7 @@ def main():
                                 deadline=time.monotonic()+35
                                 while r.poll() is None and time.monotonic()<deadline:
                                     engine_activity.consume(bridge.folder,s,day,bridge.nonce)
+                                    engine_life.consume(bridge.folder,s,day,bridge.nonce)
                                     engine_journal.consume_action(bridge.folder,s,day,bridge.nonce)
                                     engine_journal.serve_query(bridge.folder,s,day,bridge.nonce)
                                     engine_studio.serve(bridge.folder,s,day,bridge.nonce,"밤","겨울")
@@ -66,6 +67,15 @@ def main():
             render(out/"godot-activity-receipt.png",0.5,("--journal","--journal-section","activity","--activity-receipt-capture"))
             render(out/"godot-abilities.png",0.5,("--journal","--journal-section","character"))
             render(out/"godot-life-journal.png",2.0,("--journal","--journal-section","activity"))
+            s.note("오늘도 새로운 공부를 시작했다. 작은 기록을 꾸준히 남기자.")
+            life_story.put_philosophy(s,"성장","매일 한 걸음","완벽보다 꾸준함을 선택하자.",day)
+            life_story.put_goal(s,"학습","장기","새로운 기술 익히기","한 주에 조금씩 공부하기","2027-06-01",35,day)
+            life.save_profile(s,{"occupation":"개발자","interests":"독서와 러닝","intro":"매일 조금씩 배우는 사람"})
+            render(out/"godot-life-notes.png",0.5,("--journal","--journal-section","notes"))
+            render(out/"godot-life-goal-form.png",0.5,("--journal","--journal-section","journey","--life-form-capture","--edit-life"))
+            render(out/"godot-life-profile.png",0.5,("--journal","--journal-section","profile"))
+            render(out/"godot-life-philosophy.png",0.5,("--journal","--journal-section","philosophy"))
+
             life.put_activity(s,day,"운동","검증용 활동",600,450,"",day)
             total=character.calculate(s,day).total
             decor.toggle(s,"books",total);decor.toggle(s,"plant",total)

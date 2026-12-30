@@ -139,6 +139,10 @@ class Omni(tk.Tk,CloudUI):
                     elif section=="notes":self._note_selected=int(key)
                     elif section.startswith("growth"):self._growth_selected=key.split(":")[0]
                     elif section=="honor":self._honor_mode="records";self._honor_selected=key
+                    elif section=="skills":self._skill_selected=key
+                    elif section=="timeline":self._selected_events=key
+                    elif section=="philosophy":self._selected_philosophies=key
+                    elif section=="journey":self._selected_goals=key
                     elif section=="activity":
                         self._activity_day="전체";self._activity_category="전체";self._activity_selected=key;self._activity_view="list"
                 if page.startswith("growth:"):self.select_growth(page.split(":")[1])

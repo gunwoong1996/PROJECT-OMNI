@@ -9,11 +9,11 @@ import sys
 import tempfile
 import time
 from PIL import Image
-from . import art, character, decor, footprints, room_growth, rpg_ui, room_animation, festivals, engine_village, adventure, daily_event, engine_journal, engine_activity, engine_studio
+from . import art, character, decor, footprints, room_growth, rpg_ui, room_animation, festivals, engine_village, adventure, daily_event, engine_journal, engine_activity, engine_studio, engine_life
 
 ROOT=Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent.parent))
 PROTOCOL=1
-PAGES=frozenset(("exit","settings","home","learn","library","map","gift","collection","notes","character","activity","growth","growth:mission","growth:idea","world_map","adventure","life_report","life_museum","companion","profile","world_library","world_training","world_observatory","world_museum","world_archive","decor","wardrobe","room_gallery","daily_event","festivals","discoveries",*engine_village.GUIDES))
+PAGES=frozenset(("exit","settings","home","learn","library","map","gift","collection","notes","character","activity","growth","growth:mission","growth:idea","world_map","adventure","life_report","life_museum","companion","profile","world_library","world_training","world_observatory","world_museum","world_archive","decor","wardrobe","room_gallery","daily_event","festivals","discoveries","timeline","philosophy","journey","skills","honor","feature_atlas","proof","connections","connection_graph","footprints","event_journal","review",*engine_village.GUIDES))
 MAX_REQUEST=1024
 
 def command():
@@ -158,6 +158,8 @@ class Preview:
         if edited:self.last_action=edited
         activity=engine_activity.consume(self.folder,self.store,day,self.nonce)
         if activity:self.last_action=activity
+        personal=engine_life.consume(self.folder,self.store,day,self.nonce)
+        if personal:self.last_action=personal
         studio=engine_studio.consume(self.folder,self.store,day,self.nonce)
         if studio:self.last_action=studio
         if self.last_action and self.last_action["ok"]:

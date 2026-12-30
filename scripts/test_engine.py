@@ -7,7 +7,7 @@ import tempfile
 import time
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from omni import core,engine_bridge,cloud_state,engine_village,discoveries,engine_journal,engine_activity,life,character,engine_studio,decor,room_growth,life_expansion,companion
+from omni import core,engine_bridge,cloud_state,engine_village,discoveries,engine_journal,engine_activity,life,character,engine_studio,decor,room_growth,life_expansion,companion,engine_life,life_story,festivals
 
 def smoke(args,require_fonts=False):
     with tempfile.TemporaryDirectory() as td:
@@ -149,6 +149,35 @@ def smoke(args,require_fonts=False):
             assert appearance["gender"]=="female" and companion.load(s)["name"]=="검증용 동행"
             assert s.stats()==before and character.calculate(s,day)==old
             print("Native studio unlock, equip, move, wardrobe, exhibit, live room and data preservation: PASS")
+            # Use fresh synthetic records so the native personal editor can
+            # verify empty states, create/edit/delete, profile and rewards.
+            life_store=core.Store(path/"life.sqlite3")
+            try:
+                life_store.sync(day);p.store=life_store;p.refresh(day,"밤","겨울",force=True)
+                for name in ("journal_query.json","journal_result.json","journal_action_result.json","journal_life.json","life_serial.json"):
+                    (p.folder/name).unlink(missing_ok=True)
+                child=subprocess.Popen([*args,"--headless","--","--bridge-dir",str(p.folder),"--life-smoke",*(["--require-fonts"] if require_fonts else [])],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace")
+                deadline=time.monotonic()+65
+                try:
+                    while child.poll() is None and time.monotonic()<deadline:
+                        result=engine_life.consume(p.folder,life_store,day,p.nonce)
+                        if result and result["ok"]:p.refresh(day,"밤","겨울",force=True)
+                        engine_journal.serve_query(p.folder,life_store,day,p.nonce)
+                        time.sleep(.03)
+                    output=child.communicate(timeout=2)[0];print(output)
+                    assert child.returncode==0 and "SCRIPT ERROR" not in output and "ERROR:" not in output,f"Native personal records failed: {child.returncode}"
+                finally:
+                    if child.poll() is None:child.kill();child.wait()
+                assert life_store.stats()==(0,0,0,1,5)
+                assert len(life_expansion.load(life_store)["honors"])==1
+                assert len(life_expansion.load(life_store)["skills"])==1
+                assert len(life_story.load(life_store)["philosophies"][0]["history"])==1
+                assert life_story.load(life_store)["goals"][0]["progress"]==100
+                assert life_store.get("nickname")=="새 탐구자" and festivals.load(life_store)["birth_date"]=="1998-02-07"
+                assert life.load(life_store)["profile"]["occupation"]=="개발자"
+                print("Native personal notes, honor, timeline, philosophy history, goals, skills and profile: PASS")
+            finally:life_store.close()
+
         finally:p.close();s.close()
 if __name__=="__main__":
     require_fonts="--require-fonts" in sys.argv

@@ -98,8 +98,11 @@ func _ready() -> void:
 			get_tree().quit(2)
 		return
 	write_message("ready",{"protocol":PROTOCOL,"nonce":state.get("nonce","")})
-	if not smoke and not args.has("--village-smoke") and not args.has("--journal-smoke") and not args.has("--action-smoke") and not args.has("--collection-smoke") and not args.has("--activity-smoke") and not args.has("--studio-smoke") and capture_path.is_empty():
+	if not smoke and not args.has("--village-smoke") and not args.has("--journal-smoke") and not args.has("--action-smoke") and not args.has("--collection-smoke") and not args.has("--activity-smoke") and not args.has("--studio-smoke") and not args.has("--life-smoke") and capture_path.is_empty():
 		get_tree().auto_accept_quit = false
+	if args.has("--life-smoke"):
+		await life_smoke()
+		return
 	if args.has("--action-smoke"):
 		show_journal("daily")
 		for i in range(200):
@@ -368,6 +371,15 @@ func _ready() -> void:
 				if view.mode!="receipt":
 					get_tree().quit(37)
 					return
+		if args.has("--life-form-capture"):
+			await wait_journal()
+			if args.has("--edit-life"):
+				journal_view.activate()
+			else:
+				journal_view.manage()
+			if not journal_view.life_form.visible:
+				get_tree().quit(49)
+				return
 		var delay_idx = args.find("--capture-delay")
 		if delay_idx >= 0 and delay_idx + 1 < args.size():
 			await get_tree().create_timer(clampf(float(args[delay_idx+1]),0.0,4.0)).timeout
@@ -512,7 +524,7 @@ func build_ui() -> void:
 		markers.append(marker)
 	var hud = block(self, Rect2(794,96,298,506))
 	text_label(hud, Rect2(16,10,175,25), "나의 탐구자", 15, MUTED)
-	action(hud, Rect2(204,10,78,28), "프로필", "profile")
+	action(hud, Rect2(204,10,78,28), "프로필", "journal:profile")
 	name_label = text_label(hud, Rect2(16,39,266,32), "연결 대기", 24, INK, strong_font)
 	identity_label = text_label(hud, Rect2(16,73,266,22), "", 13, MUTED)
 	level_label = text_label(hud, Rect2(16,97,266,43), "Lv. —", 33, GOLD, strong_font)
@@ -540,7 +552,7 @@ func build_ui() -> void:
 	var labels = [["오늘의 모험","journal:daily"],["별빛 마을","world_map"],["나의 인생","journal:activity"],["전체 기능","journal:features"],["설정","settings"]]
 	for i in range(labels.size()):
 		action(self, Rect2(28+i*214,620,206,46), labels[i][0], labels[i][1], i == 0)
-	text_label(self, Rect2(28,681,938,23), "PROJECT : OMNI 8.8  ·  작은 방에서 시작하는 무한한 세계", 13, MUTED)
+	text_label(self, Rect2(28,681,938,23), "PROJECT : OMNI 8.9  ·  작은 방에서 시작하는 무한한 세계", 13, MUTED)
 	var license_button = Button.new()
 	license_button.text = "라이선스"
 	license_button.add_theme_font_override("font", native_font)
@@ -690,7 +702,7 @@ func request_page(page: String) -> void:
 		send_page(page)
 
 func write_message(name: String, req: Dictionary) -> bool:
-	if name not in ["request","discovery","journal_query","journal_open","journal_action","journal_edit","journal_activity","studio_query","studio_action","ready"] or state.is_empty() or pending or folder.is_empty():
+	if name not in ["request","discovery","journal_query","journal_open","journal_action","journal_edit","journal_activity","journal_life","studio_query","studio_action","ready"] or state.is_empty() or pending or folder.is_empty():
 		return false
 	var tmp = folder.path_join(name+".tmp")
 	var file = FileAccess.open(tmp, FileAccess.WRITE)
@@ -739,7 +751,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if studio_view.visible:
 			close_studio()
 		elif journal_view.visible:
-			if journal_view.activity_view.visible:
+			if journal_view.life_form.visible:
+				journal_view.life_form.close()
+			elif journal_view.activity_view.visible:
 				journal_view.activity_view.close()
 			elif journal_view.reader.visible:
 				journal_view.reader.close()
@@ -819,3 +833,102 @@ func village_smoke() -> bool:
 			return false
 	village_view.interact()
 	return pending
+
+func wait_journal() -> void:
+	for i in range(220):
+		if not journal_view.waiting and not journal_view.action_waiting:return
+		await get_tree().create_timer(0.05).timeout
+
+func life_smoke() -> void:
+	show_journal("notes")
+	await wait_journal()
+	var view = journal_view.life_form
+	journal_view.manage()
+	if not view.visible:
+		get_tree().quit(51)
+		return
+	view.inputs.body.text = "Godot 생각 기록"
+	view.submit("create")
+	await wait_journal()
+	if view.visible or not journal_view.loaded.detail.has("life_form"):
+		get_tree().quit(52)
+		return
+	journal_view.activate()
+	view.inputs.body.text = "Godot 생각 수정"
+	view.submit("edit")
+	await wait_journal()
+	if journal_view.loaded.detail.body!="Godot 생각 수정":
+		get_tree().quit(53)
+		return
+	journal_view.activate()
+	view.submit("delete")
+	await wait_journal()
+	if int(journal_view.loaded.total)!=0:
+		get_tree().quit(54)
+		return
+	for section in ["honor","timeline","philosophy","journey","skills"]:
+		journal_view.switch_section(section)
+		await wait_journal()
+		journal_view.manage()
+		if not view.visible:
+			get_tree().quit(55)
+			return
+		if section=="skills":
+			view.inputs.name.text = "Python"
+			view.inputs.keyword.text = "Python"
+		else:
+			view.inputs.title.text = "Godot 기록 "+section
+			view.inputs.body.text = "첫 번째 글"
+		if section=="journey":
+			view.inputs.progress.text = "100"
+		view.submit("create")
+		await wait_journal()
+		if section=="timeline" and not view.visible:
+			for i in range(journal_view.loaded.cards.size()):
+				if String(journal_view.loaded.cards[i].key).begins_with("event:"):
+					journal_view.select_card(i)
+					await wait_journal()
+					break
+		if view.visible or not journal_view.loaded.detail.has("life_form"):
+			print("Life smoke failed: ",section," / ",view.message.text," / ",journal_view.loaded.detail.get("title",""))
+			get_tree().quit(56)
+			return
+		if section=="philosophy":
+			journal_view.activate()
+			view.inputs.body.text = "변경된 생각"
+			view.submit("edit")
+			await wait_journal()
+			if not "첫 번째 글" in journal_view.loaded.detail.body:
+				get_tree().quit(57)
+				return
+	journal_view.switch_section("profile")
+	await wait_journal()
+	journal_view.activate()
+	view.inputs.nickname.text = "새 탐구자"
+	view.submit("edit")
+	await wait_journal()
+	if journal_view.loaded.detail.title!="새 탐구자":
+		get_tree().quit(58)
+		return
+	journal_view.select_card(1)
+	await wait_journal()
+	journal_view.activate()
+	view.inputs.birth.text = "1998-02-07"
+	view.submit("edit")
+	await wait_journal()
+	if not "1998" in journal_view.loaded.cards[1].status:
+		get_tree().quit(59)
+		return
+	journal_view.select_card(2)
+	await wait_journal()
+	journal_view.activate()
+	view.inputs.occupation.text = "개발자"
+	view.submit("edit")
+	await wait_journal()
+	if not "개발자" in journal_view.loaded.cards[2].title and not "개발자" in journal_view.loaded.detail.body:
+		journal_view.select_card(2)
+		await wait_journal()
+		if not "개발자" in journal_view.loaded.detail.body:
+			get_tree().quit(60)
+			return
+	get_tree().quit(0)

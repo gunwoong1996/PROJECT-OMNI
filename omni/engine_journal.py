@@ -2,10 +2,10 @@
 import json
 import hashlib
 from PIL import Image, ImageDraw, ImageOps
-from . import knowledge_art, collectible_art, life, life_expansion, adventure, character, engine_activity
+from . import knowledge_art, collectible_art, life, life_expansion, adventure, character, engine_activity, engine_life
 
 SIZE=6
-SECTIONS={"inbox":"gift","daily":"learn","library":"library","review":"review","collection":"collection","growth":"growth","growth_mission":"growth:mission","growth_idea":"growth:idea","honor":"honor","activity":"activity","character":"character","notes":"notes","features":"feature_atlas"}
+SECTIONS={"inbox":"gift","daily":"learn","library":"library","review":"review","collection":"collection","growth":"growth","growth_mission":"growth:mission","growth_idea":"growth:idea","honor":"honor","activity":"activity","character":"character","notes":"notes","features":"feature_atlas","timeline":"timeline","philosophy":"philosophy","journey":"journey","skills":"skills","profile":"profile"}
 FEATURES=(
  ("profile","나의 인물도감","인생","닉네임, 생일, 나를 표현하는 프로필"),("character","능력치","성장","나의 능력과 탐험 등급"),("skills","인생 스킬트리","성장","실제 활동으로 키워가는 능력"),
  ("journey","미지의 여정","성장","목표와 장기 계획"),("map","지식 우주","탐구","발견한 지식의 별자리"),("review","망각 우체통","탐구","이전에 배운 지식 복습"),
@@ -37,7 +37,7 @@ def records(store,day,section):
     if section in ("growth","growth_mission","growth_idea"):
         return [row(r["day"]+":"+r["kind"],r["title"],"현실 미션" if r["kind"]=="mission" else "발전 아이디어",r["day"],("실천 대기","실천 완료")[r["progress"]] if r["kind"]=="mission" else ("추천됨","채택됨","구현 완료")[r["progress"]],r["body"]+"\n\n실행 단계\n"+r["action"],"growth:"+r["kind"]) for r in store.rows("SELECT * FROM growth WHERE day<=? ORDER BY day DESC,kind DESC",(day,)) if section=="growth" or r["kind"]==section.split("_")[1]]
     if section=="honor":
-        return [row(r["id"],r["title"],r["category"],r["day"],"나의 업적",r["body"],"honor",("honor",)) for r in sorted(life_expansion.load(store)["honors"],key=lambda r:r["day"],reverse=True)]
+        return [row(r["id"],r["title"],r["category"],r["day"],"나의 업적",r["body"]+("\n\n증빙 링크\n"+r["evidence"] if r["evidence"] else ""),"honor",("honor",)) for r in sorted(life_expansion.load(store)["honors"],key=lambda r:r["day"],reverse=True)]
     if section=="activity":
         result=[]
         for r in sorted(life.load(store)["activities"],key=lambda r:r["day"],reverse=True):
@@ -57,7 +57,7 @@ def records(store,day,section):
         return [row(r["id"],r["body"].splitlines()[0][:100] if r["body"].splitlines() else "생각 기록","생각",r["created"][:10],"개인 기록",r["body"],"notes") for r in store.rows("SELECT * FROM notes WHERE deleted=0 ORDER BY id DESC")]
     if section=="features":
         return [row(k,t,c,"","기능 열기",b,k) for k,t,c,b in FEATURES]
-    return []
+    return engine_life.rows(store,day,section,row)
 
 def read(path,nonce,fields,limit=4096):
     try:
@@ -114,6 +114,9 @@ def serve_query(folder,store,day,nonce):
         if "activity" in selected:detail["activity"]=selected["activity"]
         edit=editable(store,q["section"],selected["key"])
         if edit:detail["edit"]=edit
+        if q["section"] in engine_life.SECTIONS:
+            f=engine_life.form(store,day,q["section"],selected["key"])
+            if f:detail["life_form"]=f
     # Unfiltered progress is derived from the same records, not new counters.
     summary={}
     if q["section"]=="daily":
@@ -130,7 +133,8 @@ def serve_query(folder,store,day,nonce):
         ss=life.summary(store,day);summary={"done":ss["days"],"target":0,"label":"누적 활동일","streak":ss["streak"],"minutes":ss["minutes"],"km":ss["km"]}
     elif q["section"]=="character":
         c=character.calculate(store,day);summary={"done":c.total,"target":0,"label":c.title,"next_rank":c.next_rank[1] if c.next_rank else "최고 등급","rank_percent":c.rank_percent}
-    atomic_json(folder/"journal_result.json",dict(protocol=1,nonce=nonce,serial=q["serial"],section=q["section"],day=day,page=page,pages=pages,total=total,cards=cards,detail=detail,summary=summary))
+    new_form=engine_life.form(store,day,q["section"],"") if q["section"] in engine_life.SECTIONS else None
+    atomic_json(folder/"journal_result.json",dict(new_form=new_form,protocol=1,nonce=nonce,serial=q["serial"],section=q["section"],day=day,page=page,pages=pages,total=total,cards=cards,detail=detail,summary=summary))
     return True
 
 def read_open(folder,store,day,nonce):
