@@ -51,7 +51,7 @@ class ArchiveTests(unittest.TestCase):
         def request(name,q):(self.p/name).write_text(json.dumps(dict(protocol=1,nonce="test",serial=1,**q)),encoding="utf-8")
         request("journal_query.json",dict(section="library",search="",page=0,selected="1"))
         self.assertTrue(engine_journal.serve_query(self.p,self.s,self.day,"test"))
-        self.assertFalse(json.loads((self.p/"journal_result.json").read_text())["detail"]["favorite"])
+        self.assertFalse(json.loads((self.p/"journal_result.json").read_text(encoding="utf-8"))["detail"]["favorite"])
         request("journal_action.json",dict(section="library",key="1",day=self.day,action="favorite_set",expected=1))
         self.assertTrue(engine_journal.consume_action(self.p,self.s,self.day,"test")["ok"])
         request("journal_query.json",dict(section="archive",search="favorites",page=0,selected=self.day))
